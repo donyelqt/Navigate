@@ -1,9 +1,12 @@
 //! Recursive file scanning.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
+
+use rusqlite::{params, params_from_iter};
 
 use crate::fingerprint::fingerprint_key;
 use crate::store::{FileRecord, Store};
@@ -151,9 +154,29 @@ pub fn scan_options(options: &ScanOptions) -> io::Result<Vec<FileEntry>> {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SyncStats {
     pub entries: usize,
+    pub upserts: usize,
+    pub removals: usize,
+    pub unchanged: usize,
 }
 
-pub fn sync_scan(store: &Store, entries: &[FileEntry]) -> rusqlite::Result<SyncStats> {
+/// Sync a scanned tree into the store, scoped to `root`.
+///
+/// Every entry is upserted metadata-only, so text stays out of the index.
+/// Rows under `root` that the scan no longer reports are removed, which makes
+/// a second unchanged scan a no-op and a deleted file disappear. Counts are
+/// reported honestly: `upserts` counts rows whose `indexed_at` changed,
+/// `unchanged` counts rows the scan re-saw with identical metadata, and
+/// `removals` counts rows deleted. A scan with an empty root removes that
+/// root's rows, so callers must pass a real scan, not an empty guess.
+pub fn sync_scan(store: &Store, root: &Path, entries: &[FileEntry]) -> rusqlite::Result<SyncStats> {
+    let root_key = fingerprint_key(&root.to_string_lossy());
+    let known: HashSet<String> = entries
+        .iter()
+        .map(|entry| entry.path.to_string_lossy().into_owned())
+        .collect();
+
+    let before = indexed_at_map(store, &known)?;
+
     for entry in entries {
         let record = FileRecord {
             path: entry.path.to_string_lossy().into_owned(),
@@ -169,9 +192,59 @@ pub fn sync_scan(store: &Store, entries: &[FileEntry]) -> rusqlite::Result<SyncS
         };
         store.upsert_file(&record)?;
     }
-    Ok(SyncStats {
+
+    let after = indexed_at_map(store, &known)?;
+    let mut stats = SyncStats {
         entries: entries.len(),
-    })
+        ..SyncStats::default()
+    };
+    for path in &known {
+        match (before.get(path), after.get(path)) {
+            (Some(old), Some(new)) if old == new => stats.unchanged += 1,
+            _ => stats.upserts += 1,
+        }
+    }
+
+    let prefix = like_escape(&format!("{root_key}/"));
+    let mut statement = store
+        .connection()
+        .prepare("SELECT path FROM files WHERE path = ?1 OR path LIKE ?2 ESCAPE '\\'")?;
+    let existing: Vec<String> = statement
+        .query_map(params![root_key, format!("{prefix}%")], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    drop(statement);
+
+    for path in existing {
+        if !known.contains(&path) {
+            store.remove_file(&path)?;
+            stats.removals += 1;
+        }
+    }
+
+    Ok(stats)
+}
+
+fn indexed_at_map(
+    store: &Store,
+    paths: &HashSet<String>,
+) -> rusqlite::Result<HashMap<String, i64>> {
+    if paths.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let placeholders = paths.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
+    let sql = format!("SELECT path, indexed_at FROM files WHERE path IN ({placeholders})");
+    let mut statement = store.connection().prepare(&sql)?;
+    let rows = statement.query_map(params_from_iter(paths.iter().map(String::as_str)), |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    rows.collect::<rusqlite::Result<HashMap<String, i64>>>()
+}
+
+fn like_escape(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
 }
 
 fn walk(
@@ -378,8 +451,11 @@ mod tests {
         let entries = scan_options(&options).expect("scan");
         let store = open(&dir.path().join("index.db")).expect("open");
 
-        let first = sync_scan(&store, &entries).expect("first sync");
+        let first = sync_scan(&store, &root, &entries).expect("first sync");
         assert_eq!(first.entries, 1);
+        assert_eq!(first.upserts, 1);
+        assert_eq!(first.unchanged, 0);
+        assert_eq!(first.removals, 0);
 
         let path = entries[0].path.to_string_lossy().into_owned();
         let first_indexed_at: i64 = store
@@ -391,8 +467,11 @@ mod tests {
             )
             .expect("first indexed_at");
 
-        let second = sync_scan(&store, &entries).expect("second sync");
+        let second = sync_scan(&store, &root, &entries).expect("second sync");
         assert_eq!(second.entries, 1);
+        assert_eq!(second.upserts, 0);
+        assert_eq!(second.unchanged, 1);
+        assert_eq!(second.removals, 0);
 
         let second_indexed_at: i64 = store
             .connection()
@@ -418,6 +497,99 @@ mod tests {
             .expect("count fts");
 
         assert_eq!((files, texts, fts), (1, 0, 1));
+    }
+
+    #[test]
+    fn sync_scan_updates_only_the_changed_file() {
+        let dir = TempDir::new().expect("temp dir");
+        let root = dir.path().join("files");
+        fs::create_dir(&root).expect("mkdir");
+        write(root.join("a.rs"), "a");
+        write(root.join("b.txt"), "b");
+        fs::create_dir(root.join("sub")).expect("mkdir");
+        write(root.join("sub").join("c.md"), "c");
+
+        let options = ScanOptions::new(root.clone(), 5, 100);
+        let store = open(&dir.path().join("index.db")).expect("open");
+        sync_scan(&store, &root, &scan_options(&options).expect("scan")).expect("first sync");
+
+        write(root.join("a.rs"), "aa");
+        let stats =
+            sync_scan(&store, &root, &scan_options(&options).expect("scan")).expect("second sync");
+
+        assert_eq!(stats.entries, 3);
+        assert_eq!(stats.upserts, 1);
+        assert_eq!(stats.unchanged, 2);
+        assert_eq!(stats.removals, 0);
+
+        let files: i64 = store
+            .connection()
+            .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
+            .expect("count files");
+        assert_eq!(files, 3);
+    }
+
+    #[test]
+    fn sync_scan_removes_deleted_files() {
+        let dir = TempDir::new().expect("temp dir");
+        let root = dir.path().join("files");
+        fs::create_dir(&root).expect("mkdir");
+        write(root.join("a.rs"), "a");
+        write(root.join("b.txt"), "b");
+
+        let options = ScanOptions::new(root.clone(), 5, 100);
+        let store = open(&dir.path().join("index.db")).expect("open");
+        sync_scan(&store, &root, &scan_options(&options).expect("scan")).expect("first sync");
+
+        fs::remove_file(root.join("a.rs")).expect("remove");
+        let stats =
+            sync_scan(&store, &root, &scan_options(&options).expect("scan")).expect("second sync");
+
+        assert_eq!(stats.entries, 1);
+        assert_eq!(stats.upserts, 0);
+        assert_eq!(stats.unchanged, 1);
+        assert_eq!(stats.removals, 1);
+
+        let files: i64 = store
+            .connection()
+            .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
+            .expect("count files");
+        let fts: i64 = store
+            .connection()
+            .query_row("SELECT count(*) FROM files_fts", [], |row| row.get(0))
+            .expect("count fts");
+        assert_eq!((files, fts), (1, 1));
+    }
+
+    #[test]
+    fn sync_scan_does_not_remove_files_outside_the_root() {
+        let dir = TempDir::new().expect("temp dir");
+        let root = dir.path().join("files");
+        let other = dir.path().join("other");
+        fs::create_dir(&root).expect("mkdir root");
+        fs::create_dir(&other).expect("mkdir other");
+        write(root.join("a.rs"), "a");
+        write(other.join("b.rs"), "b");
+
+        let store = open(&dir.path().join("index.db")).expect("open");
+        let root_options = ScanOptions::new(root.clone(), 5, 100);
+        let other_options = ScanOptions::new(other.clone(), 5, 100);
+        sync_scan(&store, &root, &scan_options(&root_options).expect("scan")).expect("sync root");
+        sync_scan(&store, &other, &scan_options(&other_options).expect("scan"))
+            .expect("sync other");
+
+        let rescan = ScanOptions::new(root.clone(), 5, 100);
+        let stats =
+            sync_scan(&store, &root, &scan_options(&rescan).expect("scan")).expect("rescan root");
+
+        assert_eq!(stats.removals, 0);
+        assert_eq!(stats.unchanged, 1);
+
+        let files: i64 = store
+            .connection()
+            .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
+            .expect("count files");
+        assert_eq!(files, 2);
     }
 
     #[cfg(unix)]
