@@ -487,8 +487,12 @@ fn sync_scan_removal_scoped_to_root_with_percent_in_root() {
     write(sibling.join("keep.txt"), "sibling");
 
     let store = open(&dir.path().join("index.db")).expect("open");
-    sync_scan(&store, &root, &scan_options(&ScanOptions::new(root.clone(), 5, 100)).expect("scan"))
-        .expect("sync root");
+    sync_scan(
+        &store,
+        &root,
+        &scan_options(&ScanOptions::new(root.clone(), 5, 100)).expect("scan"),
+    )
+    .expect("sync root");
     sync_scan(
         &store,
         &sibling,
