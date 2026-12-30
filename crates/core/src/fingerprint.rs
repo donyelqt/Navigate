@@ -27,6 +27,9 @@ pub fn fingerprint_key(path: &str) -> String {
         }
         out.push(normalized);
     }
+    while out.len() > 1 && out.ends_with('/') {
+        out.pop();
+    }
     out
 }
 
@@ -45,5 +48,12 @@ mod tests {
     #[test]
     fn duplicate_slashes_collapse() {
         assert_eq!(fingerprint_key("a///b//c"), "a/b/c");
+    }
+
+    #[test]
+    fn trailing_slash_is_stripped_but_root_is_kept() {
+        assert_eq!(fingerprint_key("a/b/"), "a/b");
+        assert_eq!(fingerprint_key("/"), "/");
+        assert_eq!(fingerprint_key("c:/"), "c:");
     }
 }
