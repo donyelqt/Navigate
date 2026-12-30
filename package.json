@@ -1,0 +1,15 @@
+{
+  "name": "navigate",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.0.0",
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild"]
+  },
+  "scripts": {
+    "build": "pnpm --filter navigate-app build && pnpm --filter navigate-site build",
+    "typecheck": "pnpm --filter navigate-app typecheck",
+    "lint": "pnpm --filter navigate-app lint",
+    "test": "pnpm --filter navigate-app test"
+  }
+}

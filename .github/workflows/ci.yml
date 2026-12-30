@@ -38,17 +38,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 10.0.0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: app/pnpm-lock.yaml
-      - run: pnpm -C app install --frozen-lockfile
-      - run: pnpm -C app typecheck
-      - run: pnpm -C app lint
-      - run: pnpm -C app test
-      - run: pnpm -C app build
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter navigate-app typecheck
+      - run: pnpm --filter navigate-app lint
+      - run: pnpm --filter navigate-app test
+      - run: pnpm --filter navigate-app build
 
   site:
     name: next.js site
@@ -57,11 +57,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 10.0.0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: site/pnpm-lock.yaml
-      - run: pnpm -C site install --frozen-lockfile
-      - run: pnpm -C site build
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter navigate-site build
