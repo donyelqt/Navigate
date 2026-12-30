@@ -2,7 +2,7 @@
 
 use navigate_core::fingerprint::fingerprint_key;
 use navigate_core::scan::{scan_files, scan_options, sync_scan, FileEntry, ScanOptions};
-use navigate_core::store::open;
+use navigate_core::store::{open, FileRecord};
 use rusqlite::params;
 use std::fs;
 use std::path::PathBuf;
@@ -474,4 +474,97 @@ fn rejects_symlinked_root() {
 
     let err = scan_files(&link, 5).expect_err("symlinked root must be rejected");
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn sync_scan_removal_scoped_to_root_with_percent_in_root() {
+    let dir = TempDir::new().expect("temp dir");
+    let root = dir.path().join("100%_root");
+    let sibling = dir.path().join("100X_root");
+    fs::create_dir(&root).expect("mkdir root");
+    fs::create_dir(&sibling).expect("mkdir sibling");
+    write(root.join("a.txt"), "root");
+    write(sibling.join("keep.txt"), "sibling");
+
+    let store = open(&dir.path().join("index.db")).expect("open");
+    sync_scan(&store, &root, &scan_options(&ScanOptions::new(root.clone(), 5, 100)).expect("scan"))
+        .expect("sync root");
+    sync_scan(
+        &store,
+        &sibling,
+        &scan_options(&ScanOptions::new(sibling.clone(), 5, 100)).expect("scan"),
+    )
+    .expect("sync sibling");
+
+    fs::remove_file(root.join("a.txt")).expect("remove");
+    let stats = sync_scan(
+        &store,
+        &root,
+        &scan_options(&ScanOptions::new(root.clone(), 5, 100)).expect("scan"),
+    )
+    .expect("rescan root");
+
+    assert_eq!(stats.removals, 1);
+    let files: i64 = store
+        .connection()
+        .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
+        .expect("count files");
+    assert_eq!(files, 1);
+}
+
+#[test]
+fn sync_scan_drops_text_and_content_flags_on_metadata_only_sync() {
+    let dir = TempDir::new().expect("temp dir");
+    let root = dir.path().join("files");
+    fs::create_dir(&root).expect("mkdir");
+    write(root.join("a.txt"), "a");
+
+    let options = ScanOptions::new(root.clone(), 5, 100);
+    let store = open(&dir.path().join("index.db")).expect("open");
+    let entry = scan_options(&options).expect("scan").remove(0);
+
+    let record = FileRecord {
+        path: entry.path.to_string_lossy().into_owned(),
+        name: entry.name.clone(),
+        ext: entry.ext.clone(),
+        size_bytes: entry.size_bytes,
+        mtime_ns: entry.mtime_ns,
+        kind: entry.kind.clone(),
+        content_indexed: true,
+        extract_version: 1,
+        status: "indexed".into(),
+        content: Some("secret lever".into()),
+    };
+    store.upsert_file(&record).expect("seed");
+
+    let stats = sync_scan(&store, &root, std::slice::from_ref(&entry)).expect("sync");
+
+    assert_eq!(stats.upserts, 1);
+    assert_eq!(stats.unchanged, 0);
+
+    let texts: i64 = store
+        .connection()
+        .query_row("SELECT count(*) FROM texts", [], |row| row.get(0))
+        .expect("count texts");
+    let lever_hits: i64 = store
+        .connection()
+        .query_row(
+            "SELECT count(*) FROM files_fts WHERE files_fts MATCH 'lever'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count fts hits");
+    let (content_indexed, extract_version): (bool, u32) = store
+        .connection()
+        .query_row(
+            "SELECT content_indexed, extract_version FROM files WHERE path = ?1",
+            params![entry.path.to_string_lossy().to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("row");
+
+    assert_eq!(texts, 0);
+    assert_eq!(lever_hits, 0);
+    assert!(!content_indexed);
+    assert_eq!(extract_version, 0);
 }
