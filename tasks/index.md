@@ -12,7 +12,7 @@ The spec is the behavior contract. The plan is the sequence. The todo is the wor
 ## Current state
 
 - Phase 00: verified 2026-12-30. CI is green on main, the site builds, and Rust and app checks pass locally.
-- Phase 01: in progress. Scanner traversal, options, exclusions, and the file limit are merged (PR #15). The SQLite schema and idempotent upsert/remove merged in PRs #12 and #13, with the schema in `crates/core/migrations/0001_init.sql` (PR #29). Metadata-only sync and root-scoped removal are merged (PR #16), with integration tests in PR #24. Checkpoint storage merged in PR #18; batched resume merged in PR #31. The 100k smoke is not started. Scanner and sync tests live in `crates/core/tests/scan_store.rs`. Core modules now live in per-module src directories (PR #30).
+- Phase 01: verified 2026-12-31. Scanner traversal, options, exclusions, and the file limit are merged (PR #15). The SQLite schema and idempotent upsert/remove merged in PRs #12 and #13, with the schema in `crates/core/migrations/0001_init.sql` (PR #29). Metadata-only sync and root-scoped removal are merged (PR #16), with integration tests in PR #24. Checkpoint storage merged in PR #18; batched resume merged in PR #31. The 100k smoke merged in PR #33. Scanner and sync tests live in `crates/core/tests/scan_store.rs`. Core modules now live in per-module src directories (PR #30).
 - Phase 02-08: not started. The spec and plan are final until an ADR reverses one.
 
 ## Rules
