@@ -76,7 +76,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Acceptance: A new database gets the v1 schema; reopening does not duplicate or alter data; FTS5 is usable; contentless behavior is not assumed; the migration is transactional.
   - Verify: Open, inspect tables, insert/query FTS, reopen and preserve rows; run under `cargo test --workspace --locked`.
   - Dependencies: Task 5
-  - Files likely touched: `crates/core/src/store.rs`, `crates/core/src/lib.rs`, `crates/core/tests/store.rs`
+  - Files likely touched: `crates/core/src/store.rs`, `crates/core/migrations/0001_init.sql`, `crates/core/src/lib.rs`, `crates/core/tests/store.rs`
   - Scope: Medium
   - Status: Merged 2026-12-30 (PR #12).
 
