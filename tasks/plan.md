@@ -20,6 +20,7 @@ MVP is indexing, deterministic search, change detection, and a usable desktop sh
 10. The index is plaintext now. SQLCipher is an opt-in P1 option (ADR-0010).
 11. The landing page is Next.js on Vercel, with three variants and zero third-party requests (ADR-0011, ADR-0012).
 12. No AI, cloud, accounts, telemetry, or paid tiers. Running cost is zero.
+13. The codebase is a modular monolith: one Rust core crate with module seams (scan, store, extract, search, query, score, watch, sweep), a thin Tauri shell, and separate app and site frontends. No services and no network boundary between core and UI; the Android seam is UniFFI, not a service.
 
 ## Task List
 
@@ -121,6 +122,8 @@ MVP is indexing, deterministic search, change detection, and a usable desktop sh
 | p95 breaks 300 ms at real scale | High | Measure at 100k/1M, record methodology, revisit Tantivy only on evidence |
 | FTS5 contentless assumption breaks updates | High | Use a normal FTS5 table; probe contentless behavior; migration test |
 | Watcher fails silently on network or locked files | Medium | Sweep reconciliation, fallback test, logged degradation, no search-path error |
+| Checkpoint is not atomic with its upserts | Medium | Resume can re-upsert the last batch; idempotent upserts and prefix fingerprint recheck make a rerun converge; documented, not claimed atomic |
+| Fingerprint folds ASCII case on a case-sensitive filesystem | Medium | Windows/macOS are the targets; Linux would merge distinct files. Platform-aware normalization or an explicit Linux exclusion, decided before Linux support |
 | Windows symlink privileges block tests | Medium | Unix-only symlink tests; static root check; document unverified Windows runtime coverage |
 | Unsigned installer is mistaken for trusted | Medium | Label it in docs and installer output; checksums; clean-VM check |
 | Android storage access exceeds the spike | Medium | Write exit criteria first; measure; kill or narrow honestly |
