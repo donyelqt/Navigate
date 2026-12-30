@@ -24,7 +24,7 @@ SQLite (WAL) in the OS app-data directory. Migrations are versioned and transact
 
 - `files`: path (PK), name, ext, size_bytes, mtime_ns, kind, content_indexed (0/1), extract_version, status, indexed_at.
 - `texts`: path (FK to files, cascade), content (capped), extract_version.
-- `files_fts`: FTS5 contentless over (path, name, content).
+- `files_fts`: FTS5 over (path, name, content), not contentless. Bundled SQLite rejects UPDATE and DELETE on contentless FTS5 tables (verified by probe), and this index must update rows when files change.
 - `checkpoint`: scan cursor per root.
 - `settings`: exclusion list, sweep interval, text extraction on/off, theme, etc.
 - `batches` and `jobs`: import/reprocess queue state. (Saan's schema is the reference for shape; ours owns it.)
