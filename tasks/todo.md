@@ -2,6 +2,15 @@
 
 Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress: scanner traversal, options, exclusions, and the file limit are merged (PR #15); the SQLite schema and idempotent upsert/remove merged in PRs #12 and #13; metadata-only sync and root-scoped removal are in review (PR #16, tests in PR #19); checkpoint storage merged in PR #18; batched resume and the 100k smoke are not started. Later phases are planned.
 
+## Structure
+
+The todo is a work queue, not the module map. `tasks/capability-map.md` owns module boundaries and build order; the Cargo workspace owns the Rust boundary.
+
+- One module seam per task. Two seams means two tasks.
+- Implementation lives in the module that owns the concept. Surface tests live in `tests/`; inline unit tests are only for private helpers.
+- Split every task marked Large by seam before implementation, not after.
+- Tests never live in an implementation file for surface behavior. No file grows past a readable size without a stated reason.
+
 ## Phase 0 — Scaffold and CI
 
 - [x] Task 1: Create the Cargo workspace, Tauri placeholder, Vite/React app, and Next.js site
