@@ -10,6 +10,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
 - Implementation lives in the module that owns the concept. Surface tests live in `tests/`; inline unit tests are only for private helpers.
 - Split every task marked Large by seam before implementation, not after.
 - Tests never live in an implementation file for surface behavior. No file grows past a readable size without a stated reason.
+- Layout: `crates/core/src/lib.rs` plus one directory per module under `crates/core/src/` (`scan/`, `store/`, `fingerprint/`), each module in `mod.rs`. `crates/desktop` stays flat (`src/lib.rs`) until Task 25; the Tauri shell is then split by seam.
 
 ## Phase 0 — Scaffold and CI
 
@@ -58,7 +59,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Acceptance: The option type makes root, depth, and exclusions explicit; the record carries path, name, ext, size, mtime, kind, content-index state, extract version, and status; the path is canonical before storage.
   - Verify: Type-level and unit tests for defaults and invalid depth; a fixture scan returns the expected record fields.
   - Dependencies: None. The record is defined first; the traversal consumes it.
-  - Files likely touched: `crates/core/src/scan.rs`, `crates/core/src/lib.rs`, `crates/core/tests/scan_contract.rs`
+  - Files likely touched: `crates/core/src/scan/mod.rs`, `crates/core/src/lib.rs`, `crates/core/tests/scan_contract.rs`
   - Scope: Medium
   - Status: Verified 2026-12-30 (PR #15).
 
@@ -67,7 +68,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Acceptance: Files at depths 1..N are found; `max_depth` 0 returns none; direct files are depth 1; results are sorted; symlinks are skipped; a symlinked root is rejected; a missing root errors.
   - Verify: Unit and integration tests for depth, sorting, symlinks, root rejection, missing root, and empty root; run on Windows and Unix where symlink creation is permitted.
   - Dependencies: Task 5
-  - Files likely touched: `crates/core/src/scan.rs`, `crates/core/tests/scan.rs`
+  - Files likely touched: `crates/core/src/scan/mod.rs`, `crates/core/tests/scan.rs`
   - Scope: Medium
   - Status: Verified 2026-12-30 (PR #15); options, exclusions, and the file limit are landed.
 
@@ -76,7 +77,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Acceptance: A new database gets the v1 schema; reopening does not duplicate or alter data; FTS5 is usable; contentless behavior is not assumed; the migration is transactional.
   - Verify: Open, inspect tables, insert/query FTS, reopen and preserve rows; run under `cargo test --workspace --locked`.
   - Dependencies: Task 5
-  - Files likely touched: `crates/core/src/store.rs`, `crates/core/migrations/0001_init.sql`, `crates/core/src/lib.rs`, `crates/core/tests/store.rs`
+  - Files likely touched: `crates/core/src/store/mod.rs`, `crates/core/migrations/0001_init.sql`, `crates/core/src/lib.rs`, `crates/core/tests/store.rs`
   - Scope: Medium
   - Status: Merged 2026-12-30 (PR #12).
 
@@ -85,7 +86,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Acceptance: Repeated identical upserts leave `indexed_at` unchanged; changed content and metadata update the text and FTS rows; textless upserts index only path/name; removal is idempotent; no orphaned rows.
   - Verify: Unit tests for insert, idempotent re-upsert, metadata/content updates, removal, textless indexing, and stale FTS removal; rollback probe if practical.
   - Dependencies: Task 7
-  - Files likely touched: `crates/core/src/store.rs`, `crates/core/tests/store.rs`
+  - Files likely touched: `crates/core/src/store/mod.rs`, `crates/core/tests/store.rs`
   - Scope: Medium
   - Status: Merged 2026-12-30 (PR #13).
 
@@ -94,7 +95,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Acceptance: A known tree indexes once; a second unchanged scan makes zero changes; a changed file updates only that row; a removed file disappears; counts and errors are reported honestly. Each upsert is one store transaction per file; an empty scan is legal and removes that root's rows, so callers pass real scan results.
   - Verify: Integration test over a tempdir with files, nested dirs, and a removed/updated file; assert row counts, FTS hits, and zero-op re-scan.
   - Dependencies: Task 6, Task 7, Task 8
-  - Files likely touched: `crates/core/src/scan.rs`, `crates/core/src/store.rs`, `crates/core/tests/scan_store.rs`
+  - Files likely touched: `crates/core/src/scan/mod.rs`, `crates/core/src/store/mod.rs`, `crates/core/tests/scan_store.rs`
   - Scope: Large
   - Status: In review (PR #16 implementation-only; tests in PR #19).
 
@@ -103,7 +104,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Acceptance: A simulated kill after a batch resumes from that point; the final rows match a cold scan; a second resume with no new work is stable; a missing checkpoint starts safely.
   - Verify: Kill/abort test with injected batch size; compare cold and resumed row sets; test checkpoint corruption or missing root behavior.
   - Dependencies: Task 9
-  - Files likely touched: `crates/core/src/scan.rs`, `crates/core/src/store.rs`, `crates/core/tests/resume.rs`
+  - Files likely touched: `crates/core/src/scan/mod.rs`, `crates/core/src/store/mod.rs`, `crates/core/tests/resume.rs`
   - Scope: Large
   - Status: Checkpoint storage merged (PR #18); batched resume not started.
 
@@ -121,7 +122,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Acceptance: `cargo test -p navigate-core` is green; resumed equals cold; limits are enforced; the 100k smoke is recorded; no unguarded full-disk walk.
   - Verify: Run the exit-check tests and the full workspace test; inspect the limit implementation; record the date and result.
   - Dependencies: Tasks 5-11
-  - Files likely touched: `crates/core/src/scan.rs`, `crates/core/src/store.rs`, `crates/core/tests/*`, `tasks/index.md`
+  - Files likely touched: `crates/core/src/scan/mod.rs`, `crates/core/src/store/mod.rs`, `crates/core/tests/*`, `tasks/index.md`
   - Scope: Medium
   - Status: Not started.
 
@@ -161,7 +162,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Acceptance: Filters reduce candidates in SQL; the test can observe the query plan or a bounded candidate count; results match a reference implementation; indexes exist.
   - Verify: Integration tests with a large fixture and query-plan or candidate-count assertions; compare filtered results to a reference.
   - Dependencies: Task 15
-  - Files likely touched: `crates/core/src/search.rs`, `crates/core/src/store.rs`, `crates/core/tests/filters.rs`
+  - Files likely touched: `crates/core/src/search.rs`, `crates/core/src/store/mod.rs`, `crates/core/tests/filters.rs`
   - Scope: Medium
   - Status: Not started.
 
@@ -219,7 +220,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Acceptance: A deleted file disappears from files, texts, and FTS; a rename produces one new row and no old row; a move does not duplicate; no orphaned rows remain.
   - Verify: Integration tests for delete, rename, move, and FTS absence; rerun to prove idempotence.
   - Dependencies: Task 21
-  - Files likely touched: `crates/core/src/change.rs`, `crates/core/src/store.rs`, `crates/core/tests/change.rs`
+  - Files likely touched: `crates/core/src/change.rs`, `crates/core/src/store/mod.rs`, `crates/core/tests/change.rs`
   - Scope: Medium
   - Status: Not started.
 

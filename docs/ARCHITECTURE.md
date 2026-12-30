@@ -102,7 +102,7 @@ Deterministic pipeline, same query and corpus produce the same ordering (ADR-000
 ## Repo layout
 
 ```
-crates/core        rust library: scanner, watcher, store, extraction, search
+crates/core        rust library: scanner, watcher, store, extraction, search (src/lib.rs plus per-module dirs scan/, store/, fingerprint/)
 crates/desktop     tauri 2 app (src-tauri)
 app/               react frontend (vite root)
 site/              next.js landing page (only deployable)
