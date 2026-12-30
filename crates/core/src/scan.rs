@@ -223,6 +223,7 @@ mod tests {
     use super::{scan_files, scan_options, sync_scan, FileEntry, ScanOptions};
     use crate::fingerprint::fingerprint_key;
     use crate::store::open;
+    use rusqlite::params;
     use std::fs;
     use std::path::PathBuf;
     use tempfile::TempDir;
@@ -380,8 +381,28 @@ mod tests {
         let first = sync_scan(&store, &entries).expect("first sync");
         assert_eq!(first.entries, 1);
 
+        let path = entries[0].path.to_string_lossy().into_owned();
+        let first_indexed_at: i64 = store
+            .connection()
+            .query_row(
+                "SELECT indexed_at FROM files WHERE path = ?1",
+                params![path.as_str()],
+                |row| row.get(0),
+            )
+            .expect("first indexed_at");
+
         let second = sync_scan(&store, &entries).expect("second sync");
         assert_eq!(second.entries, 1);
+
+        let second_indexed_at: i64 = store
+            .connection()
+            .query_row(
+                "SELECT indexed_at FROM files WHERE path = ?1",
+                params![path.as_str()],
+                |row| row.get(0),
+            )
+            .expect("second indexed_at");
+        assert_eq!(first_indexed_at, second_indexed_at);
 
         let files: i64 = store
             .connection()
