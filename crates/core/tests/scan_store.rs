@@ -1,7 +1,9 @@
 //! Integration tests for the scanner and the metadata-only store sync.
 
 use navigate_core::fingerprint::fingerprint_key;
-use navigate_core::scan::{scan_files, scan_options, sync_scan, FileEntry, ScanOptions};
+use navigate_core::scan::{
+    scan_cursor, scan_files, scan_options, sync_scan, sync_scan_resumable, FileEntry, ScanOptions,
+};
 use navigate_core::store::{open, FileRecord};
 use rusqlite::params;
 use std::fs;
@@ -571,4 +573,152 @@ fn sync_scan_drops_text_and_content_flags_on_metadata_only_sync() {
     assert_eq!(lever_hits, 0);
     assert!(!content_indexed);
     assert_eq!(extract_version, 0);
+}
+
+#[test]
+fn resumable_scan_matches_a_cold_scan() {
+    let dir = TempDir::new().expect("temp dir");
+    let root = dir.path().join("files");
+    fs::create_dir(&root).expect("mkdir root");
+    fs::create_dir(root.join("sub")).expect("mkdir");
+    write(root.join("a.txt"), "a");
+    write(root.join("b.rs"), "b");
+    write(root.join("sub").join("c.md"), "c");
+
+    let options = ScanOptions::new(root.clone(), 5, 100);
+    let store = open(&dir.path().join("index.db")).expect("open");
+    let entries = scan_options(&options).expect("scan");
+
+    let first = sync_scan_resumable(&store, &root, &entries, 2).expect("first");
+    assert_eq!(first.resumed_from, 0);
+    assert_eq!(first.entries, 3);
+    assert_eq!(first.upserts, 3);
+    assert_eq!(first.unchanged, 0);
+    assert_eq!(first.removals, 0);
+
+    let second = sync_scan_resumable(&store, &root, &entries, 2).expect("second");
+    assert_eq!(second.resumed_from, 0);
+    assert_eq!(second.upserts, 0);
+    assert_eq!(second.unchanged, 3);
+    assert_eq!(second.removals, 0);
+}
+
+#[test]
+fn resumable_scan_skips_a_committed_prefix() {
+    let dir = TempDir::new().expect("temp dir");
+    let root = dir.path().join("files");
+    fs::create_dir(&root).expect("mkdir");
+    write(root.join("a.txt"), "a");
+    write(root.join("b.rs"), "b");
+    write(root.join("c.md"), "c");
+    write(root.join("d.log"), "d");
+
+    let options = ScanOptions::new(root.clone(), 5, 100);
+    let store = open(&dir.path().join("index.db")).expect("open");
+    let entries = scan_options(&options).expect("scan");
+    sync_scan_resumable(&store, &root, &entries, 2).expect("cold");
+
+    let root_key = fingerprint_key(&root.to_string_lossy());
+    store
+        .save_checkpoint(&root_key, &scan_cursor(&entries, 2))
+        .expect("save checkpoint");
+
+    let stats = sync_scan_resumable(&store, &root, &entries, 3).expect("resume");
+
+    assert_eq!(stats.resumed_from, 2);
+    assert_eq!(stats.entries, 4);
+    assert_eq!(stats.upserts, 0);
+    assert_eq!(stats.unchanged, 2);
+    assert_eq!(stats.removals, 0);
+}
+
+#[test]
+fn resumable_scan_restarts_when_the_prefix_changed() {
+    let dir = TempDir::new().expect("temp dir");
+    let root = dir.path().join("files");
+    fs::create_dir(&root).expect("mkdir");
+    write(root.join("a.txt"), "a");
+    write(root.join("b.rs"), "b");
+    write(root.join("c.md"), "c");
+    write(root.join("d.log"), "d");
+
+    let options = ScanOptions::new(root.clone(), 5, 100);
+    let store = open(&dir.path().join("index.db")).expect("open");
+    let entries = scan_options(&options).expect("scan");
+    sync_scan_resumable(&store, &root, &entries, 2).expect("cold");
+
+    let root_key = fingerprint_key(&root.to_string_lossy());
+    store
+        .save_checkpoint(&root_key, &scan_cursor(&entries, 2))
+        .expect("save checkpoint");
+
+    write(root.join("a.txt"), "aa changed");
+    let changed = scan_options(&options).expect("rescan");
+
+    let stats = sync_scan_resumable(&store, &root, &changed, 2).expect("restart");
+
+    assert_eq!(stats.resumed_from, 0);
+    assert_eq!(stats.upserts, 1);
+    assert_eq!(stats.unchanged, 3);
+}
+
+#[test]
+fn resumable_scan_restarts_on_a_malformed_cursor() {
+    let dir = TempDir::new().expect("temp dir");
+    let root = dir.path().join("files");
+    fs::create_dir(&root).expect("mkdir");
+    write(root.join("a.txt"), "a");
+    write(root.join("b.rs"), "b");
+
+    let options = ScanOptions::new(root.clone(), 5, 100);
+    let store = open(&dir.path().join("index.db")).expect("open");
+    let entries = scan_options(&options).expect("scan");
+
+    let root_key = fingerprint_key(&root.to_string_lossy());
+    store
+        .save_checkpoint(&root_key, "not-a-cursor")
+        .expect("save");
+
+    let stats = sync_scan_resumable(&store, &root, &entries, 1).expect("restart");
+
+    assert_eq!(stats.resumed_from, 0);
+    assert_eq!(stats.upserts, 2);
+}
+
+#[test]
+fn resumable_scan_rejects_a_zero_batch_size() {
+    let dir = TempDir::new().expect("temp dir");
+    let root = dir.path().join("files");
+    fs::create_dir(&root).expect("mkdir");
+    write(root.join("a.txt"), "a");
+
+    let options = ScanOptions::new(root.clone(), 5, 100);
+    let store = open(&dir.path().join("index.db")).expect("open");
+    let entries = scan_options(&options).expect("scan");
+
+    let error = sync_scan_resumable(&store, &root, &entries, 0).expect_err("zero batch");
+    assert!(matches!(error, rusqlite::Error::InvalidParameterName(_)));
+}
+
+#[test]
+fn resumable_scan_removes_deleted_files() {
+    let dir = TempDir::new().expect("temp dir");
+    let root = dir.path().join("files");
+    fs::create_dir(&root).expect("mkdir");
+    write(root.join("a.txt"), "a");
+    write(root.join("b.rs"), "b");
+    write(root.join("c.md"), "c");
+
+    let options = ScanOptions::new(root.clone(), 5, 100);
+    let store = open(&dir.path().join("index.db")).expect("open");
+    sync_scan_resumable(&store, &root, &scan_options(&options).expect("scan"), 2).expect("first");
+
+    fs::remove_file(root.join("b.rs")).expect("remove");
+    let stats = sync_scan_resumable(&store, &root, &scan_options(&options).expect("scan"), 2)
+        .expect("second");
+
+    assert_eq!(stats.resumed_from, 0);
+    assert_eq!(stats.upserts, 0);
+    assert_eq!(stats.unchanged, 2);
+    assert_eq!(stats.removals, 1);
 }
