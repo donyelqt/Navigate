@@ -100,6 +100,7 @@ impl Store {
     ///
     /// The whole operation is one transaction. Upserting an unchanged record
     /// is a no-op, so repeated scans and repeated watcher events converge.
+    /// `indexed_at` is Unix milliseconds and changes only on a real change.
     pub fn upsert_file(&self, record: &FileRecord) -> rusqlite::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         let existing = tx
@@ -172,7 +173,7 @@ impl Store {
                 record.content_indexed,
                 record.extract_version,
                 record.status,
-                now_secs()
+                now_millis()
             ],
         )?;
 
@@ -193,17 +194,18 @@ impl Store {
             tx.execute("DELETE FROM texts WHERE path = ?1", params![record.path])?;
         }
 
+        let fts_content = if record.content_indexed {
+            record.content.as_deref().unwrap_or("")
+        } else {
+            ""
+        };
         tx.execute(
             "DELETE FROM files_fts WHERE path = ?1",
             params![record.path],
         )?;
         tx.execute(
             "INSERT INTO files_fts(path, name, content) VALUES (?1, ?2, ?3)",
-            params![
-                record.path,
-                record.name,
-                record.content.as_deref().unwrap_or("")
-            ],
+            params![record.path, record.name, fts_content],
         )?;
 
         tx.commit()?;
@@ -213,6 +215,7 @@ impl Store {
     /// Delete one file and its text and FTS rows. Missing paths are a no-op.
     pub fn remove_file(&self, path: &str) -> rusqlite::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM texts WHERE path = ?1", params![path])?;
         tx.execute("DELETE FROM files WHERE path = ?1", params![path])?;
         tx.execute("DELETE FROM files_fts WHERE path = ?1", params![path])?;
         tx.commit()?;
@@ -220,11 +223,11 @@ impl Store {
     }
 }
 
-fn now_secs() -> i64 {
+fn now_millis() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("system clock before UNIX epoch")
-        .as_secs() as i64
+        .as_millis() as i64
 }
 
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
@@ -392,33 +395,57 @@ mod tests {
         let file = record("a.txt", Some("hello navigate"));
 
         store.upsert_file(&file).expect("first insert");
-        let first_indexed_at: i64 = scalar(
-            &store,
-            "SELECT indexed_at FROM files WHERE path = 'a.txt'",
-            &[],
-        );
+        store
+            .connection()
+            .execute("UPDATE files SET indexed_at = 1 WHERE path = 'a.txt'", [])
+            .expect("force old timestamp");
 
         store.upsert_file(&file).expect("second insert");
-        let second_indexed_at: i64 = scalar(
+        let indexed_at: i64 = scalar(
             &store,
             "SELECT indexed_at FROM files WHERE path = 'a.txt'",
             &[],
         );
-        assert_eq!(first_indexed_at, second_indexed_at);
+        assert_eq!(indexed_at, 1);
 
         let rows: i64 = scalar(&store, "SELECT count(*) FROM files", &[]);
         assert_eq!(rows, 1);
     }
 
     #[test]
-    fn upsert_updates_metadata_and_replaces_the_fts_entry() {
+    fn upsert_advances_indexed_at_when_metadata_changes() {
         let (_dir, store) = open_temp();
+        let file = record("a.txt", Some("hello"));
+        store.upsert_file(&file).expect("first insert");
         store
-            .upsert_file(&record("a.txt", Some("alpha stale")))
-            .expect("first insert");
-        store
-            .upsert_file(&record("a.txt", Some("beta fresh")))
-            .expect("second update");
+            .connection()
+            .execute("UPDATE files SET indexed_at = 1 WHERE path = 'a.txt'", [])
+            .expect("force old timestamp");
+
+        let mut changed = file.clone();
+        changed.size_bytes = file.size_bytes + 1;
+        store.upsert_file(&changed).expect("metadata update");
+
+        let indexed_at: i64 = scalar(
+            &store,
+            "SELECT indexed_at FROM files WHERE path = 'a.txt'",
+            &[],
+        );
+        assert!(indexed_at > 1);
+    }
+
+    #[test]
+    fn upsert_updates_text_when_only_content_changes() {
+        let (_dir, store) = open_temp();
+        let mut file = record("a.txt", Some("alpha stale"));
+        let size = file.size_bytes;
+        let mtime = file.mtime_ns;
+        store.upsert_file(&file).expect("first insert");
+
+        file.content = Some("beta fresh".to_owned());
+        file.size_bytes = size;
+        file.mtime_ns = mtime;
+        store.upsert_file(&file).expect("content-only update");
 
         let text: String = scalar(
             &store,
@@ -497,5 +524,31 @@ mod tests {
             &[],
         );
         assert_eq!(stale, 0);
+    }
+
+    #[test]
+    fn textless_upsert_ignores_supplied_content() {
+        let (_dir, store) = open_temp();
+        let mut file = record("a.txt", Some("secret lever"));
+        file.content_indexed = false;
+
+        store.upsert_file(&file).expect("insert");
+
+        let texts: i64 = scalar(&store, "SELECT count(*) FROM texts", &[]);
+        assert_eq!(texts, 0);
+
+        let lever_hits: i64 = scalar(
+            &store,
+            "SELECT count(*) FROM files_fts WHERE files_fts MATCH 'lever'",
+            &[],
+        );
+        assert_eq!(lever_hits, 0);
+
+        let secret_hits: i64 = scalar(
+            &store,
+            "SELECT count(*) FROM files_fts WHERE files_fts MATCH 'secret'",
+            &[],
+        );
+        assert_eq!(secret_hits, 0);
     }
 }
