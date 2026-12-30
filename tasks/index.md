@@ -29,7 +29,7 @@ The spec is the behavior contract. The plan is the sequence. The todo is the wor
 | Phase | Status | Exit check |
 |---|---|---|
 | 00 scaffold and CI | Verified | CI green on a PR; app and site builds green; fresh-clone format check clean |
-| 01 scanner and store | In progress | Cold and resumed scans match; re-scan is a no-op; limits enforced; 100k smoke recorded |
+| 01 scanner and store | Verified | Cold and resumed scans match; re-scan is a no-op; limits enforced; 100k smoke recorded |
 | 02 search engine | Not started | Determinism, hostile inputs, pagination, and two CI perf runs green |
 | 03 change detection | Not started | Watcher, sweep, delete/prune, rename/move, watcher failure, and reconciliation tests green |
 | 04 desktop shell | Not started | Core/app tests, contract test, and a recorded real-machine flow green |
