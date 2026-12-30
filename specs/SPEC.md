@@ -129,9 +129,10 @@ Pure functions and explicit IO. No Tauri types.
 ## Commands
 
 - Core: `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`.
-- App: `pnpm -C app typecheck`, `pnpm -C app lint`, `pnpm -C app test`, `pnpm -C app build`.
-- Site: `pnpm -C site build`.
-- Desktop release: `pnpm -C app tauri build` on a Windows runner, then checksum the NSIS output.
+- Roots: `pnpm install`, `pnpm build`, `pnpm test`, `pnpm typecheck`, `pnpm lint`.
+- App: `pnpm --filter navigate-app typecheck`, `pnpm --filter navigate-app lint`, `pnpm --filter navigate-app test`, `pnpm --filter navigate-app build`.
+- Site: `pnpm --filter navigate-site build`.
+- Desktop release: `pnpm --filter navigate-app tauri build` on a Windows runner, then checksum the NSIS output.
 
 ## Project Structure
 
