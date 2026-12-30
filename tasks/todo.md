@@ -1,6 +1,6 @@
 # Task List: Navigate
 
-Status snapshot: 2026-12-31. Phase 00 is verified. Phase 01 is in progress: scanner traversal, options, exclusions, and the file limit are merged (PR #15); the SQLite schema and idempotent upsert/remove merged in PRs #12 and #13, with the schema in crates/core/migrations/0001_init.sql (PR #29); metadata-only sync and root-scoped removal are merged (PR #16), with tests in PR #24; checkpoint storage merged in PR #18; batched resume merged in PR #31; the 100k smoke merged in PR #33. Later phases are planned.
+Status snapshot: 2026-12-31. Phase 00 is verified. Phase 01 is verified 2026-12-31: scanner traversal, options, exclusions, and the file limit are merged (PR #15); the SQLite schema and idempotent upsert/remove merged in PRs #12 and #13, with the schema in crates/core/migrations/0001_init.sql (PR #29); metadata-only sync and root-scoped removal are merged (PR #16), with tests in PR #24; checkpoint storage merged in PR #18; batched resume merged in PR #31; the 100k smoke merged in PR #33. Later phases are planned.
 
 ## Structure
 
@@ -117,14 +117,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Medium
   - Status: Merged (PR #33).
 
-- [ ] Task 12: Close the phase with cold-versus-resumed equality, enforced depth/file limits, and green core tests
+- [x] Task 12: Close the phase with cold-versus-resumed equality, enforced depth/file limits, and green core tests
   - Description: Enforce maximum depth and file count, run the exit checks, and update the phase status.
   - Acceptance: `cargo test -p navigate-core` is green; resumed equals cold; limits are enforced; the 100k smoke is recorded; no unguarded full-disk walk.
   - Verify: Run the exit-check tests and the full workspace test; inspect the limit implementation; record the date and result.
   - Dependencies: Tasks 5-11
   - Files likely touched: `crates/core/src/scan/mod.rs`, `crates/core/src/store/mod.rs`, `crates/core/tests/*`, `tasks/index.md`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Merged (PR #36).
 
 **Checkpoint:** a tree with known files, exclusions, and nested paths indexes correctly; a re-scan is a no-op; a killed scan resumes; the 100k smoke completes with recorded numbers.
 
