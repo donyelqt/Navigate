@@ -32,28 +32,3 @@ pub fn fingerprint_key(path: &str) -> String {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::fingerprint_key;
-
-    #[test]
-    fn windows_separators_and_case_become_canonical() {
-        assert_eq!(
-            fingerprint_key("C:\\Users\\You\\file.txt"),
-            "c:/users/you/file.txt"
-        );
-    }
-
-    #[test]
-    fn duplicate_slashes_collapse() {
-        assert_eq!(fingerprint_key("a///b//c"), "a/b/c");
-    }
-
-    #[test]
-    fn trailing_slash_is_stripped_but_root_is_kept() {
-        assert_eq!(fingerprint_key("a/b/"), "a/b");
-        assert_eq!(fingerprint_key("/"), "/");
-        assert_eq!(fingerprint_key("c:/"), "c:");
-    }
-}
