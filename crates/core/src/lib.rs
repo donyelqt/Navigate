@@ -1,0 +1,6 @@
+//! Core library for navigate.
+//!
+//! No Tauri, no UI. Scanner, store, extraction, and search live here and are
+//! tested from plain `cargo test`.
+
+pub mod fingerprint;

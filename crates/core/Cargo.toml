@@ -1,0 +1,9 @@
+[package]
+name = "navigate-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Local file index and search core for navigate"
+license = "MIT"
+
+[dependencies]

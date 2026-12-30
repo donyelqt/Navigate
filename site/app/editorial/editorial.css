@@ -1,0 +1,123 @@
+/* editorial variant · same blood, set in serif · rules and numbers instead of stamps */
+
+.variant-editorial .top {
+  display: flex;
+  justify-content: space-between;
+  padding-block: 22px 0;
+  font-size: 14px;
+  color: var(--ink-mute);
+}
+
+.variant-editorial .top a + a {
+  margin-inline-start: 18px;
+}
+
+.variant-editorial .hero {
+  padding-block: clamp(60px, 12vh, 140px) clamp(48px, 8vh, 90px);
+}
+
+.variant-editorial .kicker {
+  font-size: 15px;
+  color: var(--blood-soft);
+  margin-block-end: 26px;
+  max-width: 60ch;
+}
+
+.variant-editorial h1 {
+  font-family: var(--font-serif);
+  font-size: clamp(42px, 6.4vw, 92px);
+  letter-spacing: -0.015em;
+  max-width: 21ch;
+}
+
+.variant-editorial h1 em {
+  font-style: normal;
+  color: var(--blood);
+}
+
+.variant-editorial .sub {
+  margin-block-start: 30px;
+  max-width: 52ch;
+  font-size: clamp(17px, 1.9vw, 20px);
+  color: var(--ink-mute);
+}
+
+.variant-editorial .sub strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.variant-editorial .rule {
+  height: 1px;
+  background: var(--line);
+}
+
+.variant-editorial .rule.red {
+  background: var(--blood-deep);
+}
+
+.variant-editorial .chapter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+  gap: clamp(24px, 5vw, 72px);
+  padding-block: clamp(48px, 8vh, 88px);
+}
+
+.variant-editorial .chapter .no {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--blood);
+}
+
+.variant-editorial .chapter h2 {
+  font-family: var(--font-serif);
+  font-size: clamp(26px, 3.4vw, 40px);
+  margin-block-end: 16px;
+}
+
+.variant-editorial .chapter p {
+  color: var(--ink-mute);
+  max-width: 58ch;
+}
+
+.variant-editorial .chapter p + p {
+  margin-block-start: 14px;
+}
+
+.variant-editorial .ledger {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 16px;
+  margin-block-start: 8px;
+}
+
+.variant-editorial .ledger td {
+  padding-block: 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-mute);
+}
+
+.variant-editorial .ledger td:first-child {
+  color: var(--ink);
+}
+
+.variant-editorial .ledger td:last-child {
+  text-align: end;
+  color: var(--blood-soft);
+}
+
+.variant-editorial .colophon {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-block: 26px;
+  color: var(--ink-mute);
+  font-size: 14px;
+}
+
+@media (max-width: 720px) {
+  .variant-editorial .chapter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

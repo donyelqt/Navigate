@@ -1,0 +1,193 @@
+/* reference-inherited variant · the taste of blood-lang.org adapted to navigate */
+
+.variant-reference .corner {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-block: 22px;
+  font-size: 14px;
+  color: var(--ink-mute);
+}
+
+.variant-reference .corner a + a {
+  margin-inline-start: 18px;
+}
+
+.variant-reference .wordmark {
+  color: var(--ink);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.variant-reference .hero {
+  min-height: calc(100vh - 120px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 28px;
+}
+
+.variant-reference .lockup {
+  font-size: clamp(64px, 13vw, 176px);
+  letter-spacing: -0.045em;
+  line-height: 0.94;
+}
+
+.variant-reference .lockup .drop {
+  color: var(--blood);
+  filter: url(#ink-rough);
+}
+
+.variant-reference .lead {
+  font-size: clamp(19px, 2.4vw, 26px);
+  max-width: 34ch;
+  color: var(--ink);
+}
+
+.variant-reference .lead a {
+  border-bottom: 1px solid var(--blood-deep);
+}
+
+.variant-reference .warning {
+  border-inline-start: 2px solid var(--blood);
+  padding-inline-start: 14px;
+  color: var(--ink-mute);
+  font-size: 15px;
+  max-width: 52ch;
+}
+
+.variant-reference .warning strong {
+  color: var(--blood-soft);
+  font-weight: 600;
+}
+
+.variant-reference .actions {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.variant-reference .button {
+  display: inline-block;
+  padding: 12px 22px;
+  border: 1px solid var(--blood);
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.variant-reference .button.primary {
+  background: var(--blood);
+  color: var(--paper);
+  border-color: var(--blood);
+}
+
+.variant-reference .button:hover {
+  background: var(--blood-deep);
+  border-color: var(--blood-deep);
+  color: var(--ink);
+}
+
+.variant-reference .button.primary:hover {
+  color: var(--ink);
+}
+
+.variant-reference .facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 0;
+  border-inline-start: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
+}
+
+.variant-reference .fact {
+  padding: 26px 22px;
+  border-top: 1px solid var(--line);
+}
+
+.variant-reference .fact b {
+  display: block;
+  font-size: clamp(30px, 4vw, 44px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.variant-reference .fact b.zero {
+  color: var(--blood);
+  filter: url(#ink-rough);
+}
+
+.variant-reference .fact span {
+  color: var(--ink-mute);
+  font-size: 15px;
+}
+
+.variant-reference .steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 32px;
+}
+
+.variant-reference .steps h3 {
+  font-size: 22px;
+  margin-block-end: 10px;
+}
+
+.variant-reference .steps p {
+  color: var(--ink-mute);
+  max-width: 30ch;
+}
+
+.variant-reference .steps .n {
+  color: var(--blood);
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+
+.variant-reference table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 16px;
+}
+
+.variant-reference th {
+  text-align: start;
+  font-weight: 600;
+  color: var(--ink);
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.variant-reference td {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-mute);
+}
+
+.variant-reference td.first {
+  color: var(--ink);
+}
+
+.variant-reference .honest-note {
+  color: var(--ink-mute);
+  font-size: 15px;
+  max-width: 56ch;
+}
+
+.variant-reference .colophon {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-block: 26px;
+  color: var(--ink-mute);
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .variant-reference .hero {
+    min-height: auto;
+    padding-block: 48px;
+  }
+}

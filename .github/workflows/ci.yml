@@ -1,0 +1,72 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: rust core
+    runs-on: windows-latest
+    # activates when rust code lands (phase 1+)
+    if: |
+      !cancelled() && (
+        github.event_name != 'pull_request' ||
+        !github.event.pull_request.draft
+      )
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: format
+        if: hashFiles('crates/**/Cargo.toml') != ''
+        run: cargo fmt --all --check
+      - name: clippy
+        if: hashFiles('crates/**/Cargo.toml') != ''
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: test
+        if: hashFiles('crates/**/Cargo.toml') != ''
+        run: cargo test --workspace
+
+  frontend:
+    name: react frontend
+    runs-on: ubuntu-latest
+    if: hashFiles('app/package.json') != ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - run: pnpm -C app install --frozen-lockfile
+      - run: pnpm -C app typecheck
+      - run: pnpm -C app lint
+      - run: pnpm -C app test
+      - run: pnpm -C app build
+
+  site:
+    name: next.js site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+      - run: pnpm -C site install --frozen-lockfile
+      - run: pnpm -C site build

@@ -1,0 +1,22 @@
+# node
+node_modules/
+dist/
+.next/
+out/
+*.tsbuildinfo
+
+# rust / tauri
+target/
+crates/desktop/gen/schemas/
+
+# environments
+.env
+.env.*
+
+# editors
+.vscode/
+.idea/
+
+# os
+Thumbs.db
+.DS_Store
