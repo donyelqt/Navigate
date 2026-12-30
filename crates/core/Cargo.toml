@@ -7,3 +7,6 @@ description = "Local file index and search core for navigate"
 license = "MIT"
 
 [dependencies]
+
+[dev-dependencies]
+tempfile = "3"
