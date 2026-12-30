@@ -1,6 +1,15 @@
 # Task List: Navigate
 
-Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress; the scanner traversal exists, but scanner options, store integration, checkpoint/resume, exclusions, and the 100k smoke are not started. The SQLite schema and idempotent upsert/remove have code on open pull requests, not merged main. Later phases are planned.
+Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress: scanner traversal, options, exclusions, and the file limit are merged (PR #15); the SQLite schema and idempotent upsert/remove merged in PRs #12 and #13; metadata-only sync and root-scoped removal are in review (PR #16, tests in PR #19); checkpoint storage merged in PR #18; batched resume and the 100k smoke are not started. Later phases are planned.
+
+## Structure
+
+The todo is a work queue, not the module map. `tasks/capability-map.md` owns module boundaries and build order; the Cargo workspace owns the Rust boundary.
+
+- One module seam per task. Two seams means two tasks.
+- Implementation lives in the module that owns the concept. Surface tests live in `tests/`; inline unit tests are only for private helpers.
+- Split every task marked Large by seam before implementation, not after.
+- Tests never live in an implementation file for surface behavior. No file grows past a readable size without a stated reason.
 
 ## Phase 0 — Scaffold and CI
 
@@ -69,7 +78,7 @@ Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress; the 
   - Dependencies: Task 5
   - Files likely touched: `crates/core/src/store.rs`, `crates/core/src/lib.rs`, `crates/core/tests/store.rs`
   - Scope: Medium
-  - Status: Code is on PR #12 in review; not merged.
+  - Status: Merged 2026-12-30 (PR #12).
 
 - [ ] Task 8: Add idempotent `upsert_file` and `remove_file` with transactional text and FTS maintenance
   - Description: Insert or update one file, its text, and its FTS row in one transaction; make an unchanged record a no-op; remove text/file/FTS rows transactionally.
@@ -78,25 +87,25 @@ Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress; the 
   - Dependencies: Task 7
   - Files likely touched: `crates/core/src/store.rs`, `crates/core/tests/store.rs`
   - Scope: Medium
-  - Status: Code is on PR #13 in review; not merged.
+  - Status: Merged 2026-12-30 (PR #13).
 
 - [ ] Task 9: Integrate scanner output with store upserts and prove a second unchanged scan produces zero updates
-  - Description: Batch scanner results through the store in transactions, handle empty pages, and compare a second scan by count/upserts.
+  - Description: Upsert each scanner result through the store's per-file transaction, handle empty pages, and compare a second scan by count/upserts.
   - Acceptance: A known tree indexes once; a second unchanged scan makes zero changes; a changed file updates only that row; a removed file disappears; counts and errors are reported honestly. Each upsert is one store transaction per file; an empty scan is legal and removes that root's rows, so callers pass real scan results.
   - Verify: Integration test over a tempdir with files, nested dirs, and a removed/updated file; assert row counts, FTS hits, and zero-op re-scan.
   - Dependencies: Task 6, Task 7, Task 8
   - Files likely touched: `crates/core/src/scan.rs`, `crates/core/src/store.rs`, `crates/core/tests/scan_store.rs`
   - Scope: Large
-  - Status: Not started.
+  - Status: In review (PR #16 implementation-only; tests in PR #19).
 
 - [ ] Task 10: Add checkpoint/resume so a killed scan resumes instead of restarting and produces the same rows as a cold scan
-  - Description: Persist per-root cursor/progress, resume from the last committed batch, and make checkpoint writes transactional with index changes.
+  - Description: Persist a per-root cursor after each committed batch and resume from it. The checkpoint is written after the batch, not in the same transaction as the upserts, so a crash can re-upsert the last batch; re-running converges because upserts are idempotent and the prefix fingerprint is rechecked.
   - Acceptance: A simulated kill after a batch resumes from that point; the final rows match a cold scan; a second resume with no new work is stable; a missing checkpoint starts safely.
   - Verify: Kill/abort test with injected batch size; compare cold and resumed row sets; test checkpoint corruption or missing root behavior.
   - Dependencies: Task 9
   - Files likely touched: `crates/core/src/scan.rs`, `crates/core/src/store.rs`, `crates/core/tests/resume.rs`
   - Scope: Large
-  - Status: Not started.
+  - Status: Checkpoint storage merged (PR #18); batched resume not started.
 
 - [ ] Task 11: Run the 100k synthetic-file smoke test and record measured numbers, not a gate yet
   - Description: Create a 100k-file synthetic tree, scan it, and record time, file count, errors, and memory or peak RSS where measurable.
