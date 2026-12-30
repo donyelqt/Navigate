@@ -3,6 +3,14 @@
 use navigate_core::fingerprint::fingerprint_key;
 
 #[test]
+fn windows_separators_and_case_become_canonical() {
+    assert_eq!(
+        fingerprint_key("C:\\Users\\You\\file.txt"),
+        "c:/users/you/file.txt"
+    );
+}
+
+#[test]
 fn mixed_separators_and_case_collapse_to_one_key() {
     assert_eq!(
         fingerprint_key("C:\\Proj//Src\\main.rs"),
@@ -13,6 +21,18 @@ fn mixed_separators_and_case_collapse_to_one_key() {
 #[test]
 fn relative_windows_path_uses_forward_slashes() {
     assert_eq!(fingerprint_key("a\\b\\c.txt"), "a/b/c.txt");
+}
+
+#[test]
+fn duplicate_slashes_collapse() {
+    assert_eq!(fingerprint_key("a///b//c"), "a/b/c");
+}
+
+#[test]
+fn trailing_slash_is_stripped_but_root_is_kept() {
+    assert_eq!(fingerprint_key("a/b/"), "a/b");
+    assert_eq!(fingerprint_key("/"), "/");
+    assert_eq!(fingerprint_key("c:/"), "c:");
 }
 
 #[test]
