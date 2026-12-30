@@ -4,3 +4,4 @@
 //! tested from plain `cargo test`.
 
 pub mod fingerprint;
+pub mod scan;
