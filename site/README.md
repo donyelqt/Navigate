@@ -21,8 +21,8 @@ The winner becomes `/` and the others retire.
 ## Run
 
 ```sh
-pnpm -C site install
-pnpm -C site dev
+pnpm install
+pnpm --filter navigate-site dev
 ```
 
 ## Deploy (Vercel, free tier)

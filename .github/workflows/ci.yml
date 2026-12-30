@@ -43,12 +43,12 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: app/pnpm-lock.yaml
-      - run: pnpm -C app install --frozen-lockfile
-      - run: pnpm -C app typecheck
-      - run: pnpm -C app lint
-      - run: pnpm -C app test
-      - run: pnpm -C app build
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter navigate-app typecheck
+      - run: pnpm --filter navigate-app lint
+      - run: pnpm --filter navigate-app test
+      - run: pnpm --filter navigate-app build
 
   site:
     name: next.js site
