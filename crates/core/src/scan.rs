@@ -6,11 +6,19 @@ use std::path::{Path, PathBuf};
 
 /// Returns every regular file under `root`, sorted by path.
 ///
-/// Symlinks are skipped, not followed. The root is depth 0 and a file
-/// directly inside it is depth 1, so `max_depth` 0 returns no files and
-/// 1 returns the root's direct files. Filesystem errors propagate to the
-/// caller; a missing root is an error, not an empty result.
+/// Symlinks are skipped, not followed, including a symlinked root: a root
+/// that is a symbolic link is rejected with `InvalidInput` instead of being
+/// scanned. The root is depth 0 and a file directly inside it is depth 1,
+/// so `max_depth` 0 returns no files and 1 returns the root's direct files.
+/// Filesystem errors propagate to the caller; a missing root is an error,
+/// not an empty result.
 pub fn scan_files(root: &Path, max_depth: usize) -> io::Result<Vec<PathBuf>> {
+    if fs::symlink_metadata(root)?.file_type().is_symlink() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "root must not be a symbolic link",
+        ));
+    }
     let mut files = Vec::new();
     walk(root, 0, max_depth, &mut files)?;
     files.sort();
@@ -94,5 +102,17 @@ mod tests {
         let found = scan_files(dir.path(), 5).expect("scan");
         assert_eq!(found.len(), 1);
         assert!(found[0].ends_with("real.txt"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlinked_root() {
+        let dir = TempDir::new().expect("temp dir");
+        write(dir.path().join("real.txt"), "r");
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(dir.path(), &link).expect("symlink");
+
+        let err = scan_files(&link, 5).expect_err("symlinked root must be rejected");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
     }
 }
