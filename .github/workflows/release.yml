@@ -11,7 +11,6 @@ jobs:
   build-and-release:
     name: build windows installer
     runs-on: windows-latest
-    if: hashFiles('crates/desktop/Cargo.toml') != ''
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
