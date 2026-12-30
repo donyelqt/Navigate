@@ -1,6 +1,6 @@
 # Task List: Navigate
 
-Status snapshot: 2026-12-31. Phase 00 is verified. Phase 01 is in progress: scanner traversal, options, exclusions, and the file limit are merged (PR #15); the SQLite schema and idempotent upsert/remove merged in PRs #12 and #13, with the schema in crates/core/migrations/0001_init.sql (PR #29); metadata-only sync and root-scoped removal are merged (PR #16), with tests in PR #24; checkpoint storage merged in PR #18; batched resume merged in PR #31; the 100k smoke is not started. Later phases are planned.
+Status snapshot: 2026-12-31. Phase 00 is verified. Phase 01 is in progress: scanner traversal, options, exclusions, and the file limit are merged (PR #15); the SQLite schema and idempotent upsert/remove merged in PRs #12 and #13, with the schema in crates/core/migrations/0001_init.sql (PR #29); metadata-only sync and root-scoped removal are merged (PR #16), with tests in PR #24; checkpoint storage merged in PR #18; batched resume merged in PR #31; the 100k smoke merged in PR #33. Later phases are planned.
 
 ## Structure
 
@@ -108,14 +108,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Large
   - Status: Merged (PR #31).
 
-- [ ] Task 11: Run the 100k synthetic-file smoke test and record measured numbers, not a gate yet
+- [x] Task 11: Run the 100k synthetic-file smoke test and record measured numbers, not a gate yet
   - Description: Create a 100k-file synthetic tree, scan it, and record time, file count, errors, and memory or peak RSS where measurable.
   - Acceptance: The scan completes; the record includes hardware/OS/method/corpus; no result is called a gate.
   - Verify: Run the smoke test or a documented script; save the output in the task notes or `docs/PERFORMANCE.md` when the phase gate is ready.
   - Dependencies: Task 9
   - Files likely touched: `crates/core/tests/perf_smoke.rs`, `docs/PERFORMANCE.md`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Merged (PR #33).
 
 - [ ] Task 12: Close the phase with cold-versus-resumed equality, enforced depth/file limits, and green core tests
   - Description: Enforce maximum depth and file count, run the exit checks, and update the phase status.
