@@ -3,6 +3,14 @@
 use navigate_core::fingerprint::fingerprint_key;
 
 #[test]
+fn windows_separators_and_case_become_canonical() {
+    assert_eq!(
+        fingerprint_key("C:\\Users\\You\\file.txt"),
+        "c:/users/you/file.txt"
+    );
+}
+
+#[test]
 fn mixed_separators_and_case_collapse_to_one_key() {
     assert_eq!(
         fingerprint_key("C:\\Proj//Src\\main.rs"),
