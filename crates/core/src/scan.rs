@@ -728,6 +728,82 @@ mod tests {
         assert!(remaining.ends_with("100%.txt"));
     }
 
+    #[test]
+    fn sync_scan_removal_scoped_to_root_not_siblings() {
+        let dir = TempDir::new().expect("temp dir");
+        let root = dir.path().join("my_root");
+        let sibling = dir.path().join("myXroot");
+        fs::create_dir(&root).expect("mkdir root");
+        fs::create_dir(&sibling).expect("mkdir sibling");
+        write(root.join("a_b.txt"), "root");
+        write(sibling.join("keep.txt"), "sibling");
+
+        let store = open(&dir.path().join("index.db")).expect("open");
+        sync_scan(
+            &store,
+            &root,
+            &scan_options(&ScanOptions::new(root.clone(), 5, 100)).expect("scan"),
+        )
+        .expect("sync root");
+        sync_scan(
+            &store,
+            &sibling,
+            &scan_options(&ScanOptions::new(sibling.clone(), 5, 100)).expect("scan"),
+        )
+        .expect("sync sibling");
+
+        fs::remove_file(root.join("a_b.txt")).expect("remove");
+        let stats = sync_scan(
+            &store,
+            &root,
+            &scan_options(&ScanOptions::new(root.clone(), 5, 100)).expect("scan"),
+        )
+        .expect("rescan root");
+
+        assert_eq!(stats.removals, 1);
+        let files: i64 = store
+            .connection()
+            .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
+            .expect("count files");
+        assert_eq!(files, 1);
+    }
+
+    #[test]
+    fn sync_scan_counts_a_status_change() {
+        let dir = TempDir::new().expect("temp dir");
+        let root = dir.path().join("files");
+        fs::create_dir(&root).expect("mkdir");
+        write(root.join("a.txt"), "a");
+
+        let options = ScanOptions::new(root.clone(), 5, 100);
+        let store = open(&dir.path().join("index.db")).expect("open");
+        let entries = scan_options(&options).expect("scan");
+        sync_scan(&store, &root, &entries).expect("first");
+
+        store
+            .connection()
+            .execute(
+                "UPDATE files SET status = 'error' WHERE path = ?1",
+                params![entries[0].path.to_string_lossy().to_string()],
+            )
+            .expect("corrupt status");
+
+        let stats = sync_scan(&store, &root, &entries).expect("second");
+
+        assert_eq!(stats.upserts, 1);
+        assert_eq!(stats.unchanged, 0);
+    }
+
+    #[test]
+    fn scan_options_zero_file_limit_errors_on_empty_root() {
+        let dir = TempDir::new().expect("temp dir");
+
+        let options = ScanOptions::new(dir.path().to_path_buf(), 5, 0);
+        let error = scan_options(&options).expect_err("zero limit should error");
+
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
     #[cfg(unix)]
     #[test]
     fn skips_symlinks() {
