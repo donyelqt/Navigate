@@ -97,39 +97,103 @@ fn kind_for(path: &Path) -> &'static str {
 /// Filesystem errors propagate to the caller; a missing root is an error,
 /// not an empty result.
 pub fn scan_files(root: &Path, max_depth: usize) -> io::Result<Vec<PathBuf>> {
-    if fs::symlink_metadata(root)?.file_type().is_symlink() {
+    let options = ScanOptions::new(root.to_path_buf(), max_depth, usize::MAX);
+    Ok(scan_options(&options)?
+        .into_iter()
+        .map(|entry| entry.path)
+        .collect())
+}
+
+pub fn scan_options(options: &ScanOptions) -> io::Result<Vec<FileEntry>> {
+    let meta = fs::symlink_metadata(&options.root)?;
+    if meta.file_type().is_symlink() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "root must not be a symbolic link",
         ));
     }
+    if !meta.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "root must be a directory",
+        ));
+    }
+    if options.max_files == 0 {
+        return Ok(Vec::new());
+    }
+
+    let exclusions: Vec<PathBuf> = options
+        .exclusions
+        .iter()
+        .map(|path| {
+            if path.is_absolute() {
+                path.clone()
+            } else {
+                options.root.join(path)
+            }
+        })
+        .collect();
+
     let mut files = Vec::new();
-    walk(root, 0, max_depth, &mut files)?;
-    files.sort();
+    walk(
+        &options.root,
+        0,
+        options.max_depth,
+        &exclusions,
+        options.max_files,
+        &mut files,
+    )?;
+    files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
 }
 
-fn walk(dir: &Path, depth: usize, max_depth: usize, files: &mut Vec<PathBuf>) -> io::Result<()> {
+fn walk(
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    exclusions: &[PathBuf],
+    max_files: usize,
+    files: &mut Vec<FileEntry>,
+) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let meta = entry.metadata()?;
         if meta.file_type().is_symlink() {
             continue;
         }
+        let path = entry.path();
+        if is_excluded(&path, exclusions) {
+            continue;
+        }
         if meta.is_dir() {
             if depth < max_depth {
-                walk(&entry.path(), depth + 1, max_depth, files)?;
+                walk(&path, depth + 1, max_depth, exclusions, max_files, files)?;
             }
         } else if meta.is_file() && depth < max_depth {
-            files.push(entry.path());
+            if files.len() >= max_files {
+                return Err(file_limit_error());
+            }
+            files.push(FileEntry::from_metadata(path, &meta)?);
         }
     }
     Ok(())
 }
 
+fn is_excluded(path: &Path, exclusions: &[PathBuf]) -> bool {
+    let key = fingerprint_key(&path.to_string_lossy());
+    exclusions.iter().any(|excluded| {
+        let excluded_key = fingerprint_key(&excluded.to_string_lossy());
+        key == excluded_key || key.starts_with(&format!("{excluded_key}/"))
+    })
+}
+
+fn file_limit_error() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, "scan file limit exceeded")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{scan_files, FileEntry, ScanOptions};
+    use super::{scan_files, scan_options, FileEntry, ScanOptions};
     use crate::fingerprint::fingerprint_key;
     use std::fs;
     use std::path::PathBuf;
@@ -219,6 +283,59 @@ mod tests {
             let entry = FileEntry::from_metadata(path, &meta).expect("entry");
             assert_eq!(entry.kind, kind, "{name}");
         }
+    }
+
+    #[test]
+    fn scan_options_applies_exclusions_and_returns_typed_entries() {
+        let dir = TempDir::new().expect("temp dir");
+        write(dir.path().join("keep.txt"), "k");
+        write(dir.path().join("code.rs"), "c");
+        fs::create_dir(dir.path().join("skip")).expect("mkdir");
+        write(dir.path().join("skip").join("ignored.txt"), "i");
+
+        let mut options = ScanOptions::new(dir.path().to_path_buf(), 5, 100);
+        options.exclude(dir.path().join("skip"));
+
+        let entries = scan_options(&options).expect("scan");
+        let paths: Vec<PathBuf> = entries.iter().map(|entry| entry.path.clone()).collect();
+
+        assert_eq!(paths.len(), 2);
+        assert!(paths.iter().any(|path| path.ends_with("keep.txt")));
+        assert!(paths.iter().any(|path| path.ends_with("code.rs")));
+        assert!(entries.iter().any(|entry| entry.kind == "code"));
+        assert!(entries
+            .iter()
+            .all(|entry| !entry.path.to_string_lossy().contains("/skip/")));
+    }
+
+    #[test]
+    fn scan_options_enforces_max_files() {
+        let dir = TempDir::new().expect("temp dir");
+        write(dir.path().join("a.txt"), "a");
+        write(dir.path().join("b.txt"), "b");
+        write(dir.path().join("c.txt"), "c");
+
+        let options = ScanOptions::new(dir.path().to_path_buf(), 5, 2);
+        let error = scan_options(&options).expect_err("file limit should error");
+
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn scan_options_zero_file_limit_returns_empty() {
+        let dir = TempDir::new().expect("temp dir");
+        write(dir.path().join("a.txt"), "a");
+
+        let options = ScanOptions::new(dir.path().to_path_buf(), 5, 0);
+        assert!(scan_options(&options).expect("scan").is_empty());
+    }
+
+    #[test]
+    fn scan_options_missing_root_errors() {
+        let dir = TempDir::new().expect("temp dir");
+        let options = ScanOptions::new(dir.path().join("missing"), 5, 100);
+
+        assert!(scan_options(&options).is_err());
     }
 
     #[cfg(unix)]
