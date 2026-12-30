@@ -1,6 +1,6 @@
 # Task List: Navigate
 
-Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress: scanner traversal, options, exclusions, and the file limit are merged (PR #15); the SQLite schema and idempotent upsert/remove merged in PRs #12 and #13; metadata-only sync and root-scoped removal are in review (PR #16, tests in PR #19); checkpoint storage merged in PR #18; batched resume and the 100k smoke are not started. Later phases are planned.
+Status snapshot: 2026-12-31. Phase 00 is verified. Phase 01 is in progress: scanner traversal, options, exclusions, and the file limit are merged (PR #15); the SQLite schema and idempotent upsert/remove merged in PRs #12 and #13, with the schema in crates/core/migrations/0001_init.sql (PR #29); metadata-only sync and root-scoped removal are merged (PR #16), with tests in PR #24; checkpoint storage merged in PR #18; batched resume merged in PR #31; the 100k smoke is not started. Later phases are planned.
 
 ## Structure
 
@@ -72,16 +72,16 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Medium
   - Status: Verified 2026-12-30 (PR #15); options, exclusions, and the file limit are landed.
 
-- [ ] Task 7: Add the SQLite schema and transactional migration
+- [x] Task 7: Add the SQLite schema and transactional migration
   - Description: Create `files`, `texts`, normal FTS5 `files_fts`, `checkpoint`, and `settings`; migrate `user_version` transactionally; enable WAL and foreign keys.
   - Acceptance: A new database gets the v1 schema; reopening does not duplicate or alter data; FTS5 is usable; contentless behavior is not assumed; the migration is transactional.
   - Verify: Open, inspect tables, insert/query FTS, reopen and preserve rows; run under `cargo test --workspace --locked`.
   - Dependencies: Task 5
   - Files likely touched: `crates/core/src/store/mod.rs`, `crates/core/migrations/0001_init.sql`, `crates/core/src/lib.rs`, `crates/core/tests/store.rs`
   - Scope: Medium
-  - Status: Merged 2026-12-30 (PR #12).
+  - Status: Merged 2026-12-30 (PR #12); schema in crates/core/migrations/0001_init.sql (PR #29).
 
-- [ ] Task 8: Add idempotent `upsert_file` and `remove_file` with transactional text and FTS maintenance
+- [x] Task 8: Add idempotent `upsert_file` and `remove_file` with transactional text and FTS maintenance
   - Description: Insert or update one file, its text, and its FTS row in one transaction; make an unchanged record a no-op; remove text/file/FTS rows transactionally.
   - Acceptance: Repeated identical upserts leave `indexed_at` unchanged; changed content and metadata update the text and FTS rows; textless upserts index only path/name; removal is idempotent; no orphaned rows.
   - Verify: Unit tests for insert, idempotent re-upsert, metadata/content updates, removal, textless indexing, and stale FTS removal; rollback probe if practical.
@@ -90,23 +90,23 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Medium
   - Status: Merged 2026-12-30 (PR #13).
 
-- [ ] Task 9: Integrate scanner output with store upserts and prove a second unchanged scan produces zero updates
+- [x] Task 9: Integrate scanner output with store upserts and prove a second unchanged scan produces zero updates
   - Description: Upsert each scanner result through the store's per-file transaction, handle empty pages, and compare a second scan by count/upserts.
   - Acceptance: A known tree indexes once; a second unchanged scan makes zero changes; a changed file updates only that row; a removed file disappears; counts and errors are reported honestly. Each upsert is one store transaction per file; an empty scan is legal and removes that root's rows, so callers pass real scan results.
   - Verify: Integration test over a tempdir with files, nested dirs, and a removed/updated file; assert row counts, FTS hits, and zero-op re-scan.
   - Dependencies: Task 6, Task 7, Task 8
   - Files likely touched: `crates/core/src/scan/mod.rs`, `crates/core/src/store/mod.rs`, `crates/core/tests/scan_store.rs`
   - Scope: Large
-  - Status: In review (PR #16 implementation-only; tests in PR #19).
+  - Status: Merged (PR #16); tests in PR #24.
 
-- [ ] Task 10: Add checkpoint/resume so a killed scan resumes instead of restarting and produces the same rows as a cold scan
+- [x] Task 10: Add checkpoint/resume so a killed scan resumes instead of restarting and produces the same rows as a cold scan
   - Description: Persist a per-root cursor after each committed batch and resume from it. The checkpoint is written after the batch, not in the same transaction as the upserts, so a crash can re-upsert the last batch; re-running converges because upserts are idempotent and the prefix fingerprint is rechecked.
   - Acceptance: A simulated kill after a batch resumes from that point; the final rows match a cold scan; a second resume with no new work is stable; a missing checkpoint starts safely.
   - Verify: Kill/abort test with injected batch size; compare cold and resumed row sets; test checkpoint corruption or missing root behavior.
   - Dependencies: Task 9
   - Files likely touched: `crates/core/src/scan/mod.rs`, `crates/core/tests/scan_store.rs`
   - Scope: Large
-  - Status: Batched resume in review (PR #31).
+  - Status: Merged (PR #31).
 
 - [ ] Task 11: Run the 100k synthetic-file smoke test and record measured numbers, not a gate yet
   - Description: Create a 100k-file synthetic tree, scan it, and record time, file count, errors, and memory or peak RSS where measurable.
