@@ -3,6 +3,90 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use crate::fingerprint::fingerprint_key;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanOptions {
+    pub root: PathBuf,
+    pub max_depth: usize,
+    pub max_files: usize,
+    pub exclusions: Vec<PathBuf>,
+}
+
+impl ScanOptions {
+    pub fn new(root: PathBuf, max_depth: usize, max_files: usize) -> Self {
+        Self {
+            root,
+            max_depth,
+            max_files,
+            exclusions: Vec::new(),
+        }
+    }
+
+    pub fn exclude(&mut self, path: impl Into<PathBuf>) {
+        self.exclusions.push(path.into());
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileEntry {
+    pub path: PathBuf,
+    pub name: String,
+    pub ext: Option<String>,
+    pub size_bytes: u64,
+    pub mtime_ns: i64,
+    pub kind: String,
+}
+
+impl FileEntry {
+    pub fn from_metadata(path: PathBuf, meta: &fs::Metadata) -> io::Result<Self> {
+        let canonical = PathBuf::from(fingerprint_key(&path.to_string_lossy()));
+        let name = path
+            .file_name()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?
+            .to_string_lossy()
+            .into_owned();
+        let ext = path
+            .extension()
+            .map(|ext| ext.to_string_lossy().into_owned());
+        let mtime_ns = meta
+            .modified()?
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| io::Error::other("mtime precedes the UNIX epoch"))?
+            .as_nanos();
+
+        Ok(Self {
+            path: canonical,
+            name,
+            ext,
+            size_bytes: meta.len(),
+            mtime_ns: mtime_ns.min(i64::MAX as u128) as i64,
+            kind: kind_for(&path).to_string(),
+        })
+    }
+}
+
+fn kind_for(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "ico" => "image",
+        "pdf" => "pdf",
+        "doc" | "docx" => "document",
+        "xls" | "xlsx" => "spreadsheet",
+        "ppt" | "pptx" => "presentation",
+        "txt" | "md" | "json" | "yaml" | "yml" | "toml" | "csv" | "log" => "text",
+        "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "go" | "java" | "c" | "cpp" | "cs" | "rb"
+        | "php" | "html" | "css" | "sh" | "sql" | "xml" => "code",
+        _ => "binary",
+    }
+}
 
 /// Returns every regular file under `root`, sorted by path.
 ///
@@ -45,8 +129,10 @@ fn walk(dir: &Path, depth: usize, max_depth: usize, files: &mut Vec<PathBuf>) ->
 
 #[cfg(test)]
 mod tests {
-    use super::scan_files;
+    use super::{scan_files, FileEntry, ScanOptions};
+    use crate::fingerprint::fingerprint_key;
     use std::fs;
+    use std::path::PathBuf;
     use tempfile::TempDir;
 
     fn write(path: impl AsRef<std::path::Path>, body: &str) {
@@ -89,6 +175,50 @@ mod tests {
         let dir = TempDir::new().expect("temp dir");
         write(dir.path().join("top.txt"), "t");
         assert!(scan_files(dir.path(), 0).expect("scan").is_empty());
+    }
+
+    #[test]
+    fn scan_options_store_limits_and_exclusions() {
+        let mut options = ScanOptions::new(PathBuf::from("/tmp/root"), 3, 100);
+        options.exclude("/tmp/root/skip");
+
+        assert_eq!(options.root, PathBuf::from("/tmp/root"));
+        assert_eq!(options.max_depth, 3);
+        assert_eq!(options.max_files, 100);
+        assert_eq!(options.exclusions, vec![PathBuf::from("/tmp/root/skip")]);
+    }
+
+    #[test]
+    fn file_entry_canonicalizes_path_and_reads_metadata() {
+        let dir = TempDir::new().expect("temp dir");
+        let path = dir.path().join("Sub").join("One.TXT");
+        fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        fs::write(&path, "hello").expect("write");
+        let meta = fs::metadata(&path).expect("metadata");
+        let expected = PathBuf::from(fingerprint_key(&path.to_string_lossy()));
+
+        let entry = FileEntry::from_metadata(path, &meta).expect("entry");
+
+        assert_eq!(entry.path, expected);
+        assert_eq!(entry.name, "One.TXT");
+        assert_eq!(entry.ext.as_deref(), Some("TXT"));
+        assert_eq!(entry.kind, "text");
+        assert_eq!(entry.size_bytes, 5);
+        assert!(entry.mtime_ns > 0);
+    }
+
+    #[test]
+    fn file_entry_classifies_kinds() {
+        let dir = TempDir::new().expect("temp dir");
+        let cases = [("a.rs", "code"), ("b.pdf", "pdf"), ("c.bin", "binary")];
+
+        for (name, kind) in cases {
+            let path = dir.path().join(name);
+            fs::write(&path, "x").expect("write");
+            let meta = fs::metadata(&path).expect("metadata");
+            let entry = FileEntry::from_metadata(path, &meta).expect("entry");
+            assert_eq!(entry.kind, kind, "{name}");
+        }
     }
 
     #[cfg(unix)]
