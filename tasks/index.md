@@ -1,26 +1,39 @@
 # Tasks
 
-One file per phase, defined in [docs/SDLC_PLAN.md](../docs/SDLC_PLAN.md). A phase file is written when the phase starts and closed only by its exit check. The exit check is the evidence: CI green, perf gate green, exit criterion met and dated here.
+The spec is the behavior contract. The plan is the sequence. The todo is the work. The capability map is the module boundary. A phase exits only when its exit check passes and its todo rows are done.
 
-## Rule
+## Documents
 
-- Task files are executable, not narrative. Each row has a done condition a reviewer can check without trusting me.
-- A phase exits when its "exit check" passes in CI and its rows are all done.
-- No row is checked off by feel.
-
-## Phases
-
-- [00 scaffold and ci](phase-00-scaffold-and-ci.md) — cargo workspace, vite app, next site, github actions green.
-- [01 scanner and store](phase-01-scanner-and-store.md) — bounded walk, fingerprints, sqlite + fts5, resumable checkpoint.
-- [02 search engine](phase-02-search-engine.md) — query parse, escaped fts5, deterministic scoring, perf gate, hostile inputs.
-- [03 change detection](phase-03-change-detection.md) — watcher plus sweep, idempotent upsert, startup reconciliation.
-- [04 desktop shell](phase-04-desktop-shell.md) — tauri commands, react palette, contract tests, real-machine flow.
-- [05 hardening and measurement](phase-05-hardening.md) — fuzz, audit, idle cpu, performance.md with real numbers.
-- [06 packaging and release](phase-06-release.md) — unsigned installer, SHA256SUMS, clean-vm install check.
-- [07 landing page](phase-07-landing.md) — site variants, live-mode review, winner promoted, vercel deploy.
-- [08 android spike](phase-08-android-spike.md) — uniffi core, kotlin shell, exit criteria or honest kill.
+- [Implementation spec](../specs/SPEC.md)
+- [Implementation plan](plan.md)
+- [Task list](todo.md)
+- [Capability map](capability-map.md)
 
 ## Current state
 
-- Phase 00: scaffold written (workflows, .gitattributes, site skeleton). Not yet verified by running it. Git init pending.
-- All other phases: not started. Specs exist and are final until an ADR reverses one.
+- Phase 00: verified 2026-12-30. CI is green on main, the site builds, and Rust and app checks pass locally.
+- Phase 01: in progress. The basic scanner traversal is merged. Scanner options, scanner-to-store integration, checkpoint/resume, exclusions, and the 100k smoke are not started. The SQLite schema and idempotent upsert/remove have code on open PRs #12 and #13, not merged.
+- Phase 02-08: not started. The spec and plan are final until an ADR reverses one.
+
+## Rules
+
+- A task is done only with its acceptance criteria and verification evidence, not by feel.
+- A phase exits only when its exit check passes in CI or on the recorded machine.
+- No number is measured until it has hardware, method, corpus, and a date.
+- Docs stay Navigate-only. No references to other projects in product docs.
+- One logical change per branch, PR, and merge. A fresh verifier runs before merge; green CI alone is not enough.
+- The main agent merges. Branches are retained after merge.
+
+## Phase status
+
+| Phase | Status | Exit check |
+|---|---|---|
+| 00 scaffold and CI | Verified | CI green on a PR; app and site builds green; fresh-clone format check clean |
+| 01 scanner and store | In progress | Cold and resumed scans match; re-scan is a no-op; limits enforced; 100k smoke recorded |
+| 02 search engine | Not started | Determinism, hostile inputs, pagination, and two CI perf runs green |
+| 03 change detection | Not started | Watcher, sweep, delete/prune, rename/move, watcher failure, and reconciliation tests green |
+| 04 desktop shell | Not started | Core/app tests, contract test, and a recorded real-machine flow green |
+| 05 hardening and measurement | Not started | One-hour fuzz clean, idle CPU recorded, PERFORMANCE.md measured-only |
+| 06 packaging and release | Not started | Clean-VM install, upgrade, uninstall, and checksum verification pass |
+| 07 landing page | Not started | Vercel deploy from main, zero third-party requests, winner recorded |
+| 08 Android spike | Not started | Exit criteria written and measured, or an honest kill decision recorded |
