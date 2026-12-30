@@ -44,23 +44,23 @@ Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress; the 
 
 ## Phase 1 — Scanner and store
 
-- [ ] Task 5: Define scanner options and fingerprint records
+- [x] Task 5: Define scanner options and fingerprint records
   - Description: Define the scanner input contract and the metadata record written to the store. Include root, max depth, exclusions, and whether the scan is streamed or batched.
   - Acceptance: The option type makes root, depth, and exclusions explicit; the record carries path, name, ext, size, mtime, kind, content-index state, extract version, and status; the path is canonical before storage.
   - Verify: Type-level and unit tests for defaults and invalid depth; a fixture scan returns the expected record fields.
-  - Dependencies: Task 6 for the traversal result shape, or define the record first if the scanner is the dependency
+  - Dependencies: None. The record is defined first; the traversal consumes it.
   - Files likely touched: `crates/core/src/scan.rs`, `crates/core/src/lib.rs`, `crates/core/tests/scan_contract.rs`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Verified 2026-12-30 (PR #15).
 
-- [ ] Task 6: Implement the bounded walk with sorted results, symlink skipping, symlinked-root rejection, missing-root errors, and depth semantics
+- [x] Task 6: Implement the bounded walk with sorted results, symlink skipping, symlinked-root rejection, missing-root errors, and depth semantics
   - Description: Replace or wrap the current simple traversal with the bounded options contract. Keep regular files only, skip symlinks, reject a symlinked root, and return an error for a missing root.
   - Acceptance: Files at depths 1..N are found; `max_depth` 0 returns none; direct files are depth 1; results are sorted; symlinks are skipped; a symlinked root is rejected; a missing root errors.
   - Verify: Unit and integration tests for depth, sorting, symlinks, root rejection, missing root, and empty root; run on Windows and Unix where symlink creation is permitted.
   - Dependencies: Task 5
   - Files likely touched: `crates/core/src/scan.rs`, `crates/core/tests/scan.rs`
   - Scope: Medium
-  - Status: Basic traversal exists in `scan.rs`; options, exclusions, and the full contract are not landed.
+  - Status: Verified 2026-12-30 (PR #15); options, exclusions, and the file limit are landed.
 
 - [ ] Task 7: Add the SQLite schema and transactional migration
   - Description: Create `files`, `texts`, normal FTS5 `files_fts`, `checkpoint`, and `settings`; migrate `user_version` transactionally; enable WAL and foreign keys.
@@ -82,9 +82,9 @@ Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress; the 
 
 - [ ] Task 9: Integrate scanner output with store upserts and prove a second unchanged scan produces zero updates
   - Description: Batch scanner results through the store in transactions, handle empty pages, and compare a second scan by count/upserts.
-  - Acceptance: A known tree indexes once; a second unchanged scan makes zero changes; a changed file updates only that row; a removed file disappears; counts and errors are reported honestly.
+  - Acceptance: A known tree indexes once; a second unchanged scan makes zero changes; a changed file updates only that row; a removed file disappears; counts and errors are reported honestly. Each upsert is one store transaction per file; an empty scan is legal and removes that root's rows, so callers pass real scan results.
   - Verify: Integration test over a tempdir with files, nested dirs, and a removed/updated file; assert row counts, FTS hits, and zero-op re-scan.
-  - Dependencies: Task 6, Task 8
+  - Dependencies: Task 6, Task 7, Task 8
   - Files likely touched: `crates/core/src/scan.rs`, `crates/core/src/store.rs`, `crates/core/tests/scan_store.rs`
   - Scope: Large
   - Status: Not started.
@@ -159,14 +159,14 @@ Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress; the 
 - [ ] Task 17: Add bounded typo fallback, `elapsed_ms`, and empty-result guidance
   - Description: Add a bounded Levenshtein fallback only under a candidate threshold, with a bounded scan set; return elapsed time and honest empty guidance.
   - Acceptance: Typo fallback improves recall without unbounded cost; `elapsed_ms` is present and plausible; empty queries return guidance; worst case stays bounded.
-  - Verify: Unit tests for fallback cost and empty results; a perf test with a marker counter or bounded set; a perf gate on a large corpus.
+  - Verify: Unit tests for fallback cost bound and empty results; a bounded-set test that measures worst-case work and asserts it stays under the cap.
   - Dependencies: Task 16
-  - Files likely touched: `crates/core/src/search.rs`, `crates/core/tests/typo.rs`, `crates/core/tests/perf.rs`
+  - Files likely touched: `crates/core/src/search.rs`, `crates/core/tests/typo.rs`
   - Scope: Medium
   - Status: Not started.
 
 - [ ] Task 18: Add pagination and a 100k-row perf gate, run in CI twice
-  - Description: Implement limit/offset with `has_more`, boundary handling, and a 100k-row p95 gate below 300 ms on the recorded hardware class.
+  - Description: Implement limit/offset with `has_more`, boundary handling, and a 100k-row p95 gate below 300 ms on the recorded hardware class. The 100k rows match Task 11's corpus scale, not 1M.
   - Acceptance: Offset/limit boundaries are correct; `has_more` math is right; the perf gate passes twice in CI; the number is recorded with methodology.
   - Verify: Pagination tests; perf test run twice in CI; `docs/PERFORMANCE.md` entry if measured.
   - Dependencies: Task 17
@@ -249,7 +249,7 @@ Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress; the 
   - Description: Build the global Ctrl+K palette, result list, filters, settings, and index progress against the service interface.
   - Acceptance: The palette opens globally; results are virtualized; filters work; settings persist through the service; progress is honest; keyboard and focus behavior are usable.
   - Verify: Component tests for palette/results/filters/settings/progress; keyboard/focus check; responsive check at mobile and desktop widths.
-  - Dependencies: Task 25, service interface from Task 27 if parallel
+  - Dependencies: Tasks 25 and 27
   - Files likely touched: `app/src/...`, `app/src/components/...`
   - Scope: Large
   - Status: Not started.
@@ -298,7 +298,7 @@ Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress; the 
   - Description: Measure startup, first-index progress, and idle CPU on a recorded machine; verify progress does not claim completion before work is done.
   - Acceptance: Startup and first-index numbers are recorded; idle CPU is approximately zero over five minutes; progress is honest; no spin loop.
   - Verify: Timed runs with hardware/OS/method; five-minute idle window; inspect CPU; compare progress states.
-  - Dependencies: Task 30, feature work complete enough to measure
+  - Dependencies: Tasks 29 and 30
   - Files likely touched: `docs/PERFORMANCE.md`, startup/progress code
   - Scope: Medium
   - Status: Not started.
@@ -338,7 +338,7 @@ Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress; the 
   - Description: Build the NSIS installer on tag `v*`, generate SHA256SUMS, and publish a GitHub Release with artifacts.
   - Acceptance: The workflow produces an installer and checksums; the installer is labeled unsigned; the checksum file covers the shipped artifacts; the release is associated with the tag.
   - Verify: Trigger a test tag or dry run where possible; inspect artifacts; run SHA256 verification on the build machine; document the clean-machine check separately.
-  - Dependencies: Task 29, desktop build working
+  - Dependencies: Task 29 and a working desktop build from Task 25
   - Files likely touched: `.github/workflows/release.yml`, `app/src-tauri/...`, `docs/...`
   - Scope: Large
   - Status: Not started.
@@ -400,7 +400,7 @@ Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress; the 
   - Description: Define success/kill criteria before the spike; add the UniFFI bridge, Kotlin shell, and external storage access via scoped storage or the documented permission path.
   - Acceptance: Exit criteria are written before coding; the scaffold builds; storage access follows the chosen OS path; the spike can scan a test folder.
   - Verify: Exit-criteria document; build; scan a test folder; inspect permission/storage behavior.
-  - Dependencies: P1 decisions, core stability
+  - Dependencies: Tasks 12, 19, 24, and 29 (all prior phase close-outs), plus the recorded P1 Android decision in tasks/plan.md
   - Files likely touched: `crates/ffi`, Kotlin app, Android manifest/gradle files
   - Scope: Large
   - Status: Not started.
