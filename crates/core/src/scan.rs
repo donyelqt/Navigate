@@ -123,7 +123,10 @@ pub fn scan_options(options: &ScanOptions) -> io::Result<Vec<FileEntry>> {
         ));
     }
     if options.max_files == 0 {
-        return Ok(Vec::new());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "max_files must be greater than zero",
+        ));
     }
 
     let exclusions: Vec<PathBuf> = options
@@ -159,15 +162,33 @@ pub struct SyncStats {
     pub unchanged: usize,
 }
 
+fn upsert_entry(store: &Store, entry: &FileEntry) -> rusqlite::Result<()> {
+    let record = FileRecord {
+        path: entry.path.to_string_lossy().into_owned(),
+        name: entry.name.clone(),
+        ext: entry.ext.clone(),
+        size_bytes: entry.size_bytes,
+        mtime_ns: entry.mtime_ns,
+        kind: entry.kind.clone(),
+        content_indexed: false,
+        extract_version: 0,
+        status: "indexed".into(),
+        content: None,
+    };
+    store.upsert_file(&record)
+}
+
 /// Sync a scanned tree into the store, scoped to `root`.
 ///
 /// Every entry is upserted metadata-only, so text stays out of the index.
 /// Rows under `root` that the scan no longer reports are removed, which makes
 /// a second unchanged scan a no-op and a deleted file disappear. Counts are
-/// reported honestly: `upserts` counts rows whose `indexed_at` changed,
+/// reported honestly: `upserts` counts rows whose stored signature changed,
 /// `unchanged` counts rows the scan re-saw with identical metadata, and
 /// `removals` counts rows deleted. A scan with an empty root removes that
-/// root's rows, so callers must pass a real scan, not an empty guess.
+/// root's rows, so callers must pass a real scan, not an empty guess. Files
+/// excluded from the scan are not in `entries`, so their rows are removed:
+/// exclusion prunes, it does not preserve.
 pub fn sync_scan(store: &Store, root: &Path, entries: &[FileEntry]) -> rusqlite::Result<SyncStats> {
     let root_key = fingerprint_key(&root.to_string_lossy());
     let known: HashSet<String> = entries
@@ -175,25 +196,13 @@ pub fn sync_scan(store: &Store, root: &Path, entries: &[FileEntry]) -> rusqlite:
         .map(|entry| entry.path.to_string_lossy().into_owned())
         .collect();
 
-    let before = indexed_at_map(store, &known)?;
+    let before = file_signatures(store, &known)?;
 
     for entry in entries {
-        let record = FileRecord {
-            path: entry.path.to_string_lossy().into_owned(),
-            name: entry.name.clone(),
-            ext: entry.ext.clone(),
-            size_bytes: entry.size_bytes,
-            mtime_ns: entry.mtime_ns,
-            kind: entry.kind.clone(),
-            content_indexed: false,
-            extract_version: 0,
-            status: "indexed".into(),
-            content: None,
-        };
-        store.upsert_file(&record)?;
+        upsert_entry(store, entry)?;
     }
 
-    let after = indexed_at_map(store, &known)?;
+    let after = file_signatures(store, &known)?;
     let mut stats = SyncStats {
         entries: entries.len(),
         ..SyncStats::default()
@@ -224,20 +233,69 @@ pub fn sync_scan(store: &Store, root: &Path, entries: &[FileEntry]) -> rusqlite:
     Ok(stats)
 }
 
-fn indexed_at_map(
+/// The indexed fields that decide whether a file needs an upsert.
+type FileSignature = (String, Option<String>, i64, i64, String, bool, u32, String);
+
+/// Read the indexed signature of every path, in chunks.
+///
+/// Comparison uses the full stored row, not `indexed_at`: `indexed_at` has
+/// millisecond granularity, so a same-millisecond metadata change would
+/// otherwise be counted as unchanged. Chunking keeps the `IN` list under
+/// SQLite's variable limit (32,766 by default) for large roots.
+fn file_signatures(
     store: &Store,
     paths: &HashSet<String>,
-) -> rusqlite::Result<HashMap<String, i64>> {
+) -> rusqlite::Result<HashMap<String, FileSignature>> {
+    let mut signatures = HashMap::new();
     if paths.is_empty() {
-        return Ok(HashMap::new());
+        return Ok(signatures);
     }
-    let placeholders = paths.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
-    let sql = format!("SELECT path, indexed_at FROM files WHERE path IN ({placeholders})");
-    let mut statement = store.connection().prepare(&sql)?;
-    let rows = statement.query_map(params_from_iter(paths.iter().map(String::as_str)), |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-    })?;
-    rows.collect::<rusqlite::Result<HashMap<String, i64>>>()
+
+    const CHUNK_SIZE: usize = 1000;
+    for chunk in paths.iter().collect::<Vec<_>>().chunks(CHUNK_SIZE) {
+        let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
+        let sql = format!(
+            "SELECT path, name, ext, size_bytes, mtime_ns, kind, content_indexed, \
+             extract_version, status \
+             FROM files WHERE path IN ({placeholders})"
+        );
+        let mut statement = store.connection().prepare(&sql)?;
+        let rows = statement.query_map(
+            params_from_iter(chunk.iter().map(|path| path.as_str())),
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, bool>(6)?,
+                    row.get::<_, u32>(7)?,
+                    row.get::<_, String>(8)?,
+                ))
+            },
+        )?;
+        for row in rows {
+            let (path, name, ext, size, mtime, kind, content_indexed, extract_version, status) =
+                row?;
+            signatures.insert(
+                path,
+                (
+                    name,
+                    ext,
+                    size,
+                    mtime,
+                    kind,
+                    content_indexed,
+                    extract_version,
+                    status,
+                ),
+            );
+        }
+    }
+
+    Ok(signatures)
 }
 
 fn like_escape(value: &str) -> String {
@@ -424,12 +482,14 @@ mod tests {
     }
 
     #[test]
-    fn scan_options_zero_file_limit_returns_empty() {
+    fn scan_options_zero_file_limit_is_an_error() {
         let dir = TempDir::new().expect("temp dir");
         write(dir.path().join("a.txt"), "a");
 
         let options = ScanOptions::new(dir.path().to_path_buf(), 5, 0);
-        assert!(scan_options(&options).expect("scan").is_empty());
+        let error = scan_options(&options).expect_err("zero limit should error");
+
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     }
 
     #[test]
@@ -590,6 +650,82 @@ mod tests {
             .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
             .expect("count files");
         assert_eq!(files, 2);
+    }
+
+    #[test]
+    fn sync_scan_stores_every_metadata_field() {
+        let dir = TempDir::new().expect("temp dir");
+        let root = dir.path().join("files");
+        fs::create_dir(&root).expect("mkdir root");
+        fs::create_dir(root.join("Sub")).expect("mkdir");
+        write(root.join("Sub").join("One.TXT"), "hello");
+
+        let options = ScanOptions::new(root.clone(), 5, 100);
+        let store = open(&dir.path().join("index.db")).expect("open");
+        let entries = scan_options(&options).expect("scan");
+        sync_scan(&store, &root, &entries).expect("sync");
+
+        let entry = &entries[0];
+        let row: (String, Option<String>, i64, i64, String, bool, u32, String) = store
+            .connection()
+            .query_row(
+                "SELECT name, ext, size_bytes, mtime_ns, kind, content_indexed, \
+                 extract_version, status \
+                 FROM files WHERE path = ?1",
+                params![entry.path.to_string_lossy().to_string()],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                    ))
+                },
+            )
+            .expect("row");
+
+        assert_eq!(row.0, entry.name);
+        assert_eq!(row.1, entry.ext);
+        assert_eq!(row.2, entry.size_bytes as i64);
+        assert_eq!(row.3, entry.mtime_ns);
+        assert_eq!(row.4, entry.kind);
+        assert!(!row.5);
+        assert_eq!(row.6, 0);
+        assert_eq!(row.7, "indexed");
+    }
+
+    #[test]
+    fn sync_scan_treats_like_wildcards_literally() {
+        let dir = TempDir::new().expect("temp dir");
+        let root = dir.path().join("files");
+        fs::create_dir(&root).expect("mkdir");
+        write(root.join("100%.txt"), "percent");
+        write(root.join("a_b.txt"), "underscore");
+
+        let options = ScanOptions::new(root.clone(), 5, 100);
+        let store = open(&dir.path().join("index.db")).expect("open");
+        sync_scan(&store, &root, &scan_options(&options).expect("scan")).expect("first");
+
+        fs::remove_file(root.join("a_b.txt")).expect("remove");
+        let stats =
+            sync_scan(&store, &root, &scan_options(&options).expect("scan")).expect("second");
+
+        assert_eq!(stats.removals, 1);
+        let files: i64 = store
+            .connection()
+            .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
+            .expect("count files");
+        assert_eq!(files, 1);
+
+        let remaining: String = store
+            .connection()
+            .query_row("SELECT path FROM files", [], |row| row.get(0))
+            .expect("remaining");
+        assert!(remaining.ends_with("100%.txt"));
     }
 
     #[cfg(unix)]
