@@ -1,10 +1,42 @@
 //! SQLite store for the index.
 
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::Connection;
+use rusqlite::{params, Connection, OptionalExtension};
 
 pub const SCHEMA_VERSION: i32 = 1;
+
+/// One file's metadata plus the extracted text that is indexed for it.
+///
+/// `content_indexed` must agree with `content`: when it is true, the content
+/// is stored in `texts` and searched by FTS5; when it is false, both are
+/// removed. The store is idempotent: upserting an identical record leaves
+/// `indexed_at` untouched.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileRecord {
+    pub path: String,
+    pub name: String,
+    pub ext: Option<String>,
+    pub size_bytes: u64,
+    pub mtime_ns: i64,
+    pub kind: String,
+    pub content_indexed: bool,
+    pub extract_version: u32,
+    pub status: String,
+    pub content: Option<String>,
+}
+
+struct ExistingFile {
+    name: String,
+    ext: Option<String>,
+    size_bytes: i64,
+    mtime_ns: i64,
+    kind: String,
+    content_indexed: bool,
+    extract_version: u32,
+    status: String,
+}
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS files (
@@ -63,6 +95,136 @@ impl Store {
     pub fn connection(&self) -> &Connection {
         &self.conn
     }
+
+    /// Insert or update one file, its extracted text, and its FTS row.
+    ///
+    /// The whole operation is one transaction. Upserting an unchanged record
+    /// is a no-op, so repeated scans and repeated watcher events converge.
+    pub fn upsert_file(&self, record: &FileRecord) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        let existing = tx
+            .query_row(
+                "SELECT name, ext, size_bytes, mtime_ns, kind, content_indexed, \
+                 extract_version, status \
+                 FROM files WHERE path = ?1",
+                params![record.path],
+                |row| {
+                    Ok(ExistingFile {
+                        name: row.get(0)?,
+                        ext: row.get(1)?,
+                        size_bytes: row.get(2)?,
+                        mtime_ns: row.get(3)?,
+                        kind: row.get(4)?,
+                        content_indexed: row.get(5)?,
+                        extract_version: row.get(6)?,
+                        status: row.get(7)?,
+                    })
+                },
+            )
+            .optional()?;
+
+        let indexed_text: Option<String> = tx
+            .query_row(
+                "SELECT content FROM texts WHERE path = ?1",
+                params![record.path],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+
+        let same = match &existing {
+            Some(current) => {
+                current.name == record.name
+                    && current.ext == record.ext
+                    && current.size_bytes == record.size_bytes as i64
+                    && current.mtime_ns == record.mtime_ns
+                    && current.kind == record.kind
+                    && current.content_indexed == record.content_indexed
+                    && current.extract_version == record.extract_version
+                    && current.status == record.status
+                    && indexed_text.as_deref()
+                        == record.content.as_deref().filter(|_| record.content_indexed)
+            }
+            None => false,
+        };
+
+        if same {
+            tx.commit()?;
+            return Ok(());
+        }
+
+        tx.execute(
+            "INSERT INTO files(path, name, ext, size_bytes, mtime_ns, kind, \
+             content_indexed, extract_version, status, indexed_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+             ON CONFLICT(path) DO UPDATE SET \
+             name = excluded.name, ext = excluded.ext, \
+             size_bytes = excluded.size_bytes, mtime_ns = excluded.mtime_ns, \
+             kind = excluded.kind, content_indexed = excluded.content_indexed, \
+             extract_version = excluded.extract_version, status = excluded.status, \
+             indexed_at = excluded.indexed_at",
+            params![
+                record.path,
+                record.name,
+                record.ext,
+                record.size_bytes as i64,
+                record.mtime_ns,
+                record.kind,
+                record.content_indexed,
+                record.extract_version,
+                record.status,
+                now_secs()
+            ],
+        )?;
+
+        if record.content_indexed {
+            tx.execute(
+                "INSERT INTO texts(path, content, extract_version) \
+                 VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(path) DO UPDATE SET \
+                 content = excluded.content, \
+                 extract_version = excluded.extract_version",
+                params![
+                    record.path,
+                    record.content.as_deref().unwrap_or(""),
+                    record.extract_version
+                ],
+            )?;
+        } else {
+            tx.execute("DELETE FROM texts WHERE path = ?1", params![record.path])?;
+        }
+
+        tx.execute(
+            "DELETE FROM files_fts WHERE path = ?1",
+            params![record.path],
+        )?;
+        tx.execute(
+            "INSERT INTO files_fts(path, name, content) VALUES (?1, ?2, ?3)",
+            params![
+                record.path,
+                record.name,
+                record.content.as_deref().unwrap_or("")
+            ],
+        )?;
+
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Delete one file and its text and FTS rows. Missing paths are a no-op.
+    pub fn remove_file(&self, path: &str) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM files WHERE path = ?1", params![path])?;
+        tx.execute("DELETE FROM files_fts WHERE path = ?1", params![path])?;
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock before UNIX epoch")
+        .as_secs() as i64
 }
 
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
@@ -160,5 +322,180 @@ mod tests {
             .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
             .expect("count files");
         assert_eq!(rows, 1);
+    }
+
+    fn record(path: &str, content: Option<&str>) -> super::FileRecord {
+        let path = std::path::Path::new(path);
+        super::FileRecord {
+            path: path.to_string_lossy().into_owned(),
+            name: path
+                .file_name()
+                .expect("file name")
+                .to_string_lossy()
+                .into_owned(),
+            ext: path
+                .extension()
+                .map(|ext| ext.to_string_lossy().into_owned()),
+            size_bytes: content.map(|body| body.len() as u64).unwrap_or(1),
+            mtime_ns: 1_700_000_000_000_000_000,
+            kind: "file".into(),
+            content_indexed: content.is_some(),
+            extract_version: 1,
+            status: "indexed".into(),
+            content: content.map(str::to_owned),
+        }
+    }
+
+    fn scalar<T: rusqlite::types::FromSql>(
+        store: &super::Store,
+        sql: &str,
+        params: &[&dyn rusqlite::types::ToSql],
+    ) -> T {
+        store
+            .connection()
+            .query_row(sql, params, |row| row.get(0))
+            .expect("read scalar")
+    }
+
+    #[test]
+    fn upsert_inserts_metadata_text_and_fts_row() {
+        let (_dir, store) = open_temp();
+        store
+            .upsert_file(&record("a.txt", Some("hello navigate")))
+            .expect("insert file");
+
+        let files: i64 = scalar(
+            &store,
+            "SELECT count(*) FROM files WHERE path = 'a.txt'",
+            &[],
+        );
+        assert_eq!(files, 1);
+
+        let text: String = scalar(
+            &store,
+            "SELECT content FROM texts WHERE path = 'a.txt'",
+            &[],
+        );
+        assert_eq!(text, "hello navigate");
+
+        let hits: i64 = scalar(
+            &store,
+            "SELECT count(*) FROM files_fts WHERE files_fts MATCH 'navigate'",
+            &[],
+        );
+        assert_eq!(hits, 1);
+    }
+
+    #[test]
+    fn upsert_with_the_same_record_is_idempotent() {
+        let (_dir, store) = open_temp();
+        let file = record("a.txt", Some("hello navigate"));
+
+        store.upsert_file(&file).expect("first insert");
+        let first_indexed_at: i64 = scalar(
+            &store,
+            "SELECT indexed_at FROM files WHERE path = 'a.txt'",
+            &[],
+        );
+
+        store.upsert_file(&file).expect("second insert");
+        let second_indexed_at: i64 = scalar(
+            &store,
+            "SELECT indexed_at FROM files WHERE path = 'a.txt'",
+            &[],
+        );
+        assert_eq!(first_indexed_at, second_indexed_at);
+
+        let rows: i64 = scalar(&store, "SELECT count(*) FROM files", &[]);
+        assert_eq!(rows, 1);
+    }
+
+    #[test]
+    fn upsert_updates_metadata_and_replaces_the_fts_entry() {
+        let (_dir, store) = open_temp();
+        store
+            .upsert_file(&record("a.txt", Some("alpha stale")))
+            .expect("first insert");
+        store
+            .upsert_file(&record("a.txt", Some("beta fresh")))
+            .expect("second update");
+
+        let text: String = scalar(
+            &store,
+            "SELECT content FROM texts WHERE path = 'a.txt'",
+            &[],
+        );
+        assert_eq!(text, "beta fresh");
+
+        let stale: i64 = scalar(
+            &store,
+            "SELECT count(*) FROM files_fts WHERE files_fts MATCH 'stale'",
+            &[],
+        );
+        assert_eq!(stale, 0);
+
+        let fresh: i64 = scalar(
+            &store,
+            "SELECT count(*) FROM files_fts WHERE files_fts MATCH 'fresh'",
+            &[],
+        );
+        assert_eq!(fresh, 1);
+    }
+
+    #[test]
+    fn remove_file_deletes_metadata_text_and_fts_row_and_is_idempotent() {
+        let (_dir, store) = open_temp();
+        store
+            .upsert_file(&record("a.txt", Some("hello navigate")))
+            .expect("insert");
+
+        store.remove_file("a.txt").expect("remove");
+        let files: i64 = scalar(&store, "SELECT count(*) FROM files", &[]);
+        let texts: i64 = scalar(&store, "SELECT count(*) FROM texts", &[]);
+        let fts: i64 = scalar(&store, "SELECT count(*) FROM files_fts", &[]);
+        assert_eq!((files, texts, fts), (0, 0, 0));
+
+        store.remove_file("a.txt").expect("second remove");
+        let files: i64 = scalar(&store, "SELECT count(*) FROM files", &[]);
+        assert_eq!(files, 0);
+    }
+
+    #[test]
+    fn upsert_without_text_indexes_name_and_path_only() {
+        let (_dir, store) = open_temp();
+        store
+            .upsert_file(&record("notes/plain.txt", None))
+            .expect("insert");
+
+        let texts: i64 = scalar(&store, "SELECT count(*) FROM texts", &[]);
+        assert_eq!(texts, 0);
+
+        let hits: i64 = scalar(
+            &store,
+            "SELECT count(*) FROM files_fts WHERE files_fts MATCH 'plain'",
+            &[],
+        );
+        assert_eq!(hits, 1);
+    }
+
+    #[test]
+    fn upsert_without_text_drops_the_previous_text() {
+        let (_dir, store) = open_temp();
+        store
+            .upsert_file(&record("a.txt", Some("alpha stale")))
+            .expect("first insert");
+        store
+            .upsert_file(&record("a.txt", None))
+            .expect("second insert without text");
+
+        let texts: i64 = scalar(&store, "SELECT count(*) FROM texts", &[]);
+        assert_eq!(texts, 0);
+
+        let stale: i64 = scalar(
+            &store,
+            "SELECT count(*) FROM files_fts WHERE files_fts MATCH 'stale'",
+            &[],
+        );
+        assert_eq!(stale, 0);
     }
 }
