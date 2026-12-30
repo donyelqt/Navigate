@@ -162,6 +162,45 @@ pub struct SyncStats {
     pub unchanged: usize,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ResumeStats {
+    pub entries: usize,
+    pub upserts: usize,
+    pub removals: usize,
+    pub unchanged: usize,
+    pub resumed_from: usize,
+}
+
+const CURSOR_SEPARATOR: char = '\u{1f}';
+
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+fn remove_missing(
+    store: &Store,
+    root_key: &str,
+    known: &HashSet<String>,
+) -> rusqlite::Result<usize> {
+    let prefix = like_escape(&format!("{root_key}/"));
+    let mut statement = store
+        .connection()
+        .prepare("SELECT path FROM files WHERE path = ?1 OR path LIKE ?2 ESCAPE '\\'")?;
+    let existing: Vec<String> = statement
+        .query_map(params![root_key, format!("{prefix}%")], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    drop(statement);
+
+    let mut removed = 0;
+    for path in existing {
+        if !known.contains(&path) {
+            store.remove_file(&path)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
 fn upsert_entry(store: &Store, entry: &FileEntry) -> rusqlite::Result<()> {
     let record = FileRecord {
         path: entry.path.to_string_lossy().into_owned(),
@@ -214,23 +253,121 @@ pub fn sync_scan(store: &Store, root: &Path, entries: &[FileEntry]) -> rusqlite:
         }
     }
 
-    let prefix = like_escape(&format!("{root_key}/"));
-    let mut statement = store
-        .connection()
-        .prepare("SELECT path FROM files WHERE path = ?1 OR path LIKE ?2 ESCAPE '\\'")?;
-    let existing: Vec<String> = statement
-        .query_map(params![root_key, format!("{prefix}%")], |row| row.get(0))?
-        .collect::<rusqlite::Result<Vec<String>>>()?;
-    drop(statement);
+    stats.removals = remove_missing(store, &root_key, &known)?;
 
-    for path in existing {
-        if !known.contains(&path) {
-            store.remove_file(&path)?;
-            stats.removals += 1;
+    Ok(stats)
+}
+
+fn entries_fingerprint(entries: &[FileEntry]) -> u64 {
+    let mut hash = FNV_OFFSET;
+    for entry in entries {
+        let fields = [
+            entry.path.to_string_lossy().into_owned(),
+            entry.name.clone(),
+            entry.ext.clone().unwrap_or_default(),
+            entry.kind.clone(),
+        ];
+        for field in fields {
+            for byte in field.as_bytes() {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(FNV_PRIME);
+            }
+        }
+        hash ^= entry.size_bytes;
+        hash = hash.wrapping_mul(FNV_PRIME);
+        hash ^= entry.mtime_ns as u64;
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+pub fn scan_cursor(entries: &[FileEntry], committed: usize) -> String {
+    format!(
+        "{committed}{CURSOR_SEPARATOR}{:x}",
+        entries_fingerprint(&entries[..committed])
+    )
+}
+
+fn resume_from(entries: &[FileEntry], cursor: &str) -> Option<usize> {
+    let (committed, fingerprint) = cursor.split_once(CURSOR_SEPARATOR)?;
+    let committed: usize = committed.parse().ok()?;
+    if committed == 0 || committed > entries.len() {
+        return None;
+    }
+    let stored: u64 = u64::from_str_radix(fingerprint, 16).ok()?;
+    (entries_fingerprint(&entries[..committed]) == stored).then_some(committed)
+}
+
+pub fn sync_scan_resumable(
+    store: &Store,
+    root: &Path,
+    entries: &[FileEntry],
+    batch_size: usize,
+) -> rusqlite::Result<ResumeStats> {
+    if batch_size == 0 {
+        return Err(rusqlite::Error::InvalidParameterName(
+            "batch size must be greater than zero".to_string(),
+        ));
+    }
+
+    let root_key = fingerprint_key(&root.to_string_lossy());
+    let known: HashSet<String> = entries
+        .iter()
+        .map(|entry| entry.path.to_string_lossy().into_owned())
+        .collect();
+    let cursor = store
+        .get_checkpoint(&root_key)?
+        .map(|checkpoint| checkpoint.cursor);
+    let start = cursor
+        .as_deref()
+        .and_then(|value| resume_from(entries, value))
+        .unwrap_or(0);
+
+    let mut stats = ResumeStats {
+        entries: entries.len(),
+        resumed_from: start,
+        ..ResumeStats::default()
+    };
+
+    let before = indexed_at_map(store, &known)?;
+    let mut index = start;
+    while index < entries.len() {
+        let end = (index + batch_size).min(entries.len());
+        for entry in &entries[index..end] {
+            upsert_entry(store, entry)?;
+        }
+        index = end;
+        store.save_checkpoint(&root_key, &scan_cursor(entries, index))?;
+    }
+    let after = indexed_at_map(store, &known)?;
+
+    for entry in &entries[start..] {
+        let path = entry.path.to_string_lossy().into_owned();
+        match (before.get(&path), after.get(&path)) {
+            (Some(old), Some(new)) if old == new => stats.unchanged += 1,
+            _ => stats.upserts += 1,
         }
     }
 
+    stats.removals = remove_missing(store, &root_key, &known)?;
+    store.clear_checkpoint(&root_key)?;
     Ok(stats)
+}
+
+fn indexed_at_map(
+    store: &Store,
+    paths: &HashSet<String>,
+) -> rusqlite::Result<HashMap<String, i64>> {
+    if paths.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let placeholders = paths.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
+    let sql = format!("SELECT path, indexed_at FROM files WHERE path IN ({placeholders})");
+    let mut statement = store.connection().prepare(&sql)?;
+    let rows = statement.query_map(params_from_iter(paths.iter().map(String::as_str)), |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    rows.collect::<rusqlite::Result<HashMap<String, i64>>>()
 }
 
 /// The indexed fields that decide whether a file needs an upsert.

@@ -104,9 +104,9 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Acceptance: A simulated kill after a batch resumes from that point; the final rows match a cold scan; a second resume with no new work is stable; a missing checkpoint starts safely.
   - Verify: Kill/abort test with injected batch size; compare cold and resumed row sets; test checkpoint corruption or missing root behavior.
   - Dependencies: Task 9
-  - Files likely touched: `crates/core/src/scan/mod.rs`, `crates/core/src/store/mod.rs`, `crates/core/tests/resume.rs`
+  - Files likely touched: `crates/core/src/scan/mod.rs`, `crates/core/tests/scan_store.rs`
   - Scope: Large
-  - Status: Checkpoint storage merged (PR #18); batched resume not started.
+  - Status: Batched resume in review (PR #31).
 
 - [ ] Task 11: Run the 100k synthetic-file smoke test and record measured numbers, not a gate yet
   - Description: Create a 100k-file synthetic tree, scan it, and record time, file count, errors, and memory or peak RSS where measurable.
