@@ -1,12 +1,47 @@
 //! Recursive file scanning.
 
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// Returns every regular file under `root`, sorted by path.
+///
+/// Symlinks are skipped, not followed. The root is depth 0 and a file
+/// directly inside it is depth 1, so `max_depth` 0 returns no files and
+/// 1 returns the root's direct files. Filesystem errors propagate to the
+/// caller; a missing root is an error, not an empty result.
+pub fn scan_files(root: &Path, max_depth: usize) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    walk(root, 0, max_depth, &mut files)?;
+    files.sort();
+    Ok(files)
+}
+
+fn walk(dir: &Path, depth: usize, max_depth: usize, files: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let meta = entry.metadata()?;
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            if depth < max_depth {
+                walk(&entry.path(), depth + 1, max_depth, files)?;
+            }
+        } else if meta.is_file() && depth < max_depth {
+            files.push(entry.path());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::scan_files;
     use std::fs;
     use tempfile::TempDir;
 
-    fn write(path: &std::path::Path, body: &str) {
+    fn write(path: impl AsRef<std::path::Path>, body: &str) {
         fs::write(path, body).expect("write fixture");
     }
 
@@ -30,8 +65,8 @@ mod tests {
     fn respects_max_depth() {
         let dir = TempDir::new().expect("temp dir");
         fs::create_dir_all(dir.path().join("x").join("y")).expect("mkdir");
-        write(&dir.path().join("x").join("y").join("deep.txt"), "d");
-        write(&dir.path().join("top.txt"), "t");
+        write(dir.path().join("x").join("y").join("deep.txt"), "d");
+        write(dir.path().join("top.txt"), "t");
 
         let shallow = scan_files(dir.path(), 1).expect("scan");
         assert_eq!(shallow.len(), 1);
