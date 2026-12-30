@@ -1,0 +1,426 @@
+# Task List: Navigate
+
+Status snapshot: 2026-12-30. Phase 00 is verified. Phase 01 is in progress; the scanner traversal exists, but scanner options, store integration, checkpoint/resume, exclusions, and the 100k smoke are not started. The SQLite schema and idempotent upsert/remove have code on open pull requests, not merged main. Later phases are planned.
+
+## Phase 0 — Scaffold and CI
+
+- [x] Task 1: Create the Cargo workspace, Tauri placeholder, Vite/React app, and Next.js site
+  - Description: Create the repository shape and minimal buildable surfaces for core, desktop, app, and site.
+  - Acceptance: `cargo metadata` succeeds; the app and site install and build; the desktop crate is a placeholder that does not block core tests.
+  - Verify: `cargo test --workspace --locked`; `pnpm -C app build`; `pnpm -C site build`.
+  - Dependencies: None
+  - Files likely touched: `Cargo.toml`, `crates/core/Cargo.toml`, `crates/desktop/Cargo.toml`, `app/package.json`, `site/package.json`
+  - Scope: Medium
+  - Status: Verified 2026-12-30.
+
+- [x] Task 2: Add `.gitattributes`, editor config, and formatting rules that pass on a fresh Windows clone
+  - Description: Force LF text files, configure Rust/Prettier formatting, and prevent CRLF drift.
+  - Acceptance: `cargo fmt --all --check` and the app format check pass on a fresh clone; no CRLF surprises in tracked text files.
+  - Verify: `cargo fmt --all --check`; `pnpm -C app format:check`; inspect a fresh clone checkout.
+  - Dependencies: Task 1
+  - Files likely touched: `.gitattributes`, `.editorconfig`, `rustfmt.toml`, Prettier config
+  - Scope: Small
+  - Status: Verified 2026-12-30.
+
+- [x] Task 3: Add CI for Rust, app, and site; make no-code jobs skip cleanly
+  - Description: Add windows-latest CI for Rust format/clippy/test, app typecheck/lint/test/build, and site build.
+  - Acceptance: Every existing path runs its checks; jobs without code skip without failing; no secret or generated directory is published.
+  - Verify: Open a PR with a trivial docs change and confirm all relevant jobs complete green.
+  - Dependencies: Task 2
+  - Files likely touched: `.github/workflows/ci.yml`
+  - Scope: Medium
+  - Status: Verified 2026-12-30.
+
+- [x] Task 4: Verify CI green on a pull request, app build/typecheck/lint/test, and site build
+  - Description: Run the full local and CI checks on the scaffold and record the result.
+  - Acceptance: Rust tests, clippy with warnings denied, fmt, app checks, and site build are green; the PR check is green.
+  - Verify: `cargo test --workspace --locked`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo fmt --all --check`; app and site commands; `gh pr checks`.
+  - Dependencies: Task 3
+  - Files likely touched: `.github/workflows/ci.yml`, `tasks/index.md`
+  - Scope: Small
+  - Status: Verified 2026-12-30.
+
+**Checkpoint:** a fresh clone and a pull request run the same checks green. The repo has no secrets, `node_modules`, or `target/` committed.
+
+## Phase 1 — Scanner and store
+
+- [ ] Task 5: Define scanner options and fingerprint records
+  - Description: Define the scanner input contract and the metadata record written to the store. Include root, max depth, exclusions, and whether the scan is streamed or batched.
+  - Acceptance: The option type makes root, depth, and exclusions explicit; the record carries path, name, ext, size, mtime, kind, content-index state, extract version, and status; the path is canonical before storage.
+  - Verify: Type-level and unit tests for defaults and invalid depth; a fixture scan returns the expected record fields.
+  - Dependencies: Task 6 for the traversal result shape, or define the record first if the scanner is the dependency
+  - Files likely touched: `crates/core/src/scan.rs`, `crates/core/src/lib.rs`, `crates/core/tests/scan_contract.rs`
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 6: Implement the bounded walk with sorted results, symlink skipping, symlinked-root rejection, missing-root errors, and depth semantics
+  - Description: Replace or wrap the current simple traversal with the bounded options contract. Keep regular files only, skip symlinks, reject a symlinked root, and return an error for a missing root.
+  - Acceptance: Files at depths 1..N are found; `max_depth` 0 returns none; direct files are depth 1; results are sorted; symlinks are skipped; a symlinked root is rejected; a missing root errors.
+  - Verify: Unit and integration tests for depth, sorting, symlinks, root rejection, missing root, and empty root; run on Windows and Unix where symlink creation is permitted.
+  - Dependencies: Task 5
+  - Files likely touched: `crates/core/src/scan.rs`, `crates/core/tests/scan.rs`
+  - Scope: Medium
+  - Status: Basic traversal exists in `scan.rs`; options, exclusions, and the full contract are not landed.
+
+- [ ] Task 7: Add the SQLite schema and transactional migration
+  - Description: Create `files`, `texts`, normal FTS5 `files_fts`, `checkpoint`, and `settings`; migrate `user_version` transactionally; enable WAL and foreign keys.
+  - Acceptance: A new database gets the v1 schema; reopening does not duplicate or alter data; FTS5 is usable; contentless behavior is not assumed; the migration is transactional.
+  - Verify: Open, inspect tables, insert/query FTS, reopen and preserve rows; run under `cargo test --workspace --locked`.
+  - Dependencies: Task 5
+  - Files likely touched: `crates/core/src/store.rs`, `crates/core/src/lib.rs`, `crates/core/tests/store.rs`
+  - Scope: Medium
+  - Status: Code is on PR #12 in review; not merged.
+
+- [ ] Task 8: Add idempotent `upsert_file` and `remove_file` with transactional text and FTS maintenance
+  - Description: Insert or update one file, its text, and its FTS row in one transaction; make an unchanged record a no-op; remove text/file/FTS rows transactionally.
+  - Acceptance: Repeated identical upserts leave `indexed_at` unchanged; changed content and metadata update the text and FTS rows; textless upserts index only path/name; removal is idempotent; no orphaned rows.
+  - Verify: Unit tests for insert, idempotent re-upsert, metadata/content updates, removal, textless indexing, and stale FTS removal; rollback probe if practical.
+  - Dependencies: Task 7
+  - Files likely touched: `crates/core/src/store.rs`, `crates/core/tests/store.rs`
+  - Scope: Medium
+  - Status: Code is on PR #13 in review; not merged.
+
+- [ ] Task 9: Integrate scanner output with store upserts and prove a second unchanged scan produces zero updates
+  - Description: Batch scanner results through the store in transactions, handle empty pages, and compare a second scan by count/upserts.
+  - Acceptance: A known tree indexes once; a second unchanged scan makes zero changes; a changed file updates only that row; a removed file disappears; counts and errors are reported honestly.
+  - Verify: Integration test over a tempdir with files, nested dirs, and a removed/updated file; assert row counts, FTS hits, and zero-op re-scan.
+  - Dependencies: Task 6, Task 8
+  - Files likely touched: `crates/core/src/scan.rs`, `crates/core/src/store.rs`, `crates/core/tests/scan_store.rs`
+  - Scope: Large
+  - Status: Not started.
+
+- [ ] Task 10: Add checkpoint/resume so a killed scan resumes instead of restarting and produces the same rows as a cold scan
+  - Description: Persist per-root cursor/progress, resume from the last committed batch, and make checkpoint writes transactional with index changes.
+  - Acceptance: A simulated kill after a batch resumes from that point; the final rows match a cold scan; a second resume with no new work is stable; a missing checkpoint starts safely.
+  - Verify: Kill/abort test with injected batch size; compare cold and resumed row sets; test checkpoint corruption or missing root behavior.
+  - Dependencies: Task 9
+  - Files likely touched: `crates/core/src/scan.rs`, `crates/core/src/store.rs`, `crates/core/tests/resume.rs`
+  - Scope: Large
+  - Status: Not started.
+
+- [ ] Task 11: Run the 100k synthetic-file smoke test and record measured numbers, not a gate yet
+  - Description: Create a 100k-file synthetic tree, scan it, and record time, file count, errors, and memory or peak RSS where measurable.
+  - Acceptance: The scan completes; the record includes hardware/OS/method/corpus; no result is called a gate.
+  - Verify: Run the smoke test or a documented script; save the output in the task notes or `docs/PERFORMANCE.md` when the phase gate is ready.
+  - Dependencies: Task 9
+  - Files likely touched: `crates/core/tests/perf_smoke.rs`, `docs/PERFORMANCE.md`
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 12: Close the phase with cold-versus-resumed equality, enforced depth/file limits, and green core tests
+  - Description: Enforce maximum depth and file count, run the exit checks, and update the phase status.
+  - Acceptance: `cargo test -p navigate-core` is green; resumed equals cold; limits are enforced; the 100k smoke is recorded; no unguarded full-disk walk.
+  - Verify: Run the exit-check tests and the full workspace test; inspect the limit implementation; record the date and result.
+  - Dependencies: Tasks 5-11
+  - Files likely touched: `crates/core/src/scan.rs`, `crates/core/src/store.rs`, `crates/core/tests/*`, `tasks/index.md`
+  - Scope: Medium
+  - Status: Not started.
+
+**Checkpoint:** a tree with known files, exclusions, and nested paths indexes correctly; a re-scan is a no-op; a killed scan resumes; the 100k smoke completes with recorded numbers.
+
+## Phase 2 — Search engine
+
+- [ ] Task 13: Implement the query parser for quoted phrases, filters, token bounds, and honest errors
+  - Description: Parse phrases, `type:`, `size:`, `date:`, plain tokens, and malformed input. Bound token count and length.
+  - Acceptance: Valid queries produce a token/filter AST; malformed input returns a safe error; quoted phrases are preserved; filters parse with units and dates; no unbounded input.
+  - Verify: Unit tests for valid and invalid queries, phrases, filters, token bounds, and error shape.
+  - Dependencies: Task 12
+  - Files likely touched: `crates/core/src/search.rs`, `crates/core/src/query.rs`, `crates/core/tests/query.rs`
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 14: Build the escaped FTS5 MATCH parser and the hostile-input suite
+  - Description: Convert the parsed query into a safely quoted FTS5 MATCH expression. Reject or escape operators, quotes, backslashes, and injection attempts.
+  - Acceptance: Normal queries search correctly; hostile inputs never crash or leak; no raw user text reaches FTS5 unescaped; the suite covers quotes, OR/AND, backslashes, unicode, long input, and token limits.
+  - Verify: Unit tests for the MATCH builder and hostile cases; run the suite in CI.
+  - Dependencies: Task 13
+  - Files likely touched: `crates/core/src/search.rs`, `crates/core/tests/search_hostile.rs`
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 15: Implement scoring and deterministic ordering with a pinned ranking corpus
+  - Description: Score name, path, and content with fixed weights, prefix bonus, and tie-break by score, mtime desc, path asc.
+  - Acceptance: The pinned corpus returns the exact expected order; two identical queries return identical vectors; ordering does not depend on insertion order.
+  - Verify: Ranking corpus test with pinned expected order; determinism test running the same query twice; a test that inserts results in a different order and gets the same ranking.
+  - Dependencies: Task 14
+  - Files likely touched: `crates/core/src/search.rs`, `crates/core/src/score.rs`, `crates/core/tests/ranking.rs`
+  - Scope: Large
+  - Status: Not started.
+
+- [ ] Task 16: Move filters into SQL with indexes on ext, kind, and mtime
+  - Description: Apply type, size, and date filters in SQL before or with the candidate query, with supporting indexes.
+  - Acceptance: Filters reduce candidates in SQL; the test can observe the query plan or a bounded candidate count; results match a reference implementation; indexes exist.
+  - Verify: Integration tests with a large fixture and query-plan or candidate-count assertions; compare filtered results to a reference.
+  - Dependencies: Task 15
+  - Files likely touched: `crates/core/src/search.rs`, `crates/core/src/store.rs`, `crates/core/tests/filters.rs`
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 17: Add bounded typo fallback, `elapsed_ms`, and empty-result guidance
+  - Description: Add a bounded Levenshtein fallback only under a candidate threshold, with a bounded scan set; return elapsed time and honest empty guidance.
+  - Acceptance: Typo fallback improves recall without unbounded cost; `elapsed_ms` is present and plausible; empty queries return guidance; worst case stays bounded.
+  - Verify: Unit tests for fallback cost and empty results; a perf test with a marker counter or bounded set; a perf gate on a large corpus.
+  - Dependencies: Task 16
+  - Files likely touched: `crates/core/src/search.rs`, `crates/core/tests/typo.rs`, `crates/core/tests/perf.rs`
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 18: Add pagination and a 100k-row perf gate, run in CI twice
+  - Description: Implement limit/offset with `has_more`, boundary handling, and a 100k-row p95 gate below 300 ms on the recorded hardware class.
+  - Acceptance: Offset/limit boundaries are correct; `has_more` math is right; the perf gate passes twice in CI; the number is recorded with methodology.
+  - Verify: Pagination tests; perf test run twice in CI; `docs/PERFORMANCE.md` entry if measured.
+  - Dependencies: Task 17
+  - Files likely touched: `crates/core/src/search.rs`, `crates/core/tests/pagination.rs`, `crates/core/tests/perf.rs`, `docs/PERFORMANCE.md`
+  - Scope: Large
+  - Status: Not started.
+
+- [ ] Task 19: Close the phase with determinism, hostile-input, pagination, and perf evidence
+  - Description: Run the exit checks and update the phase status.
+  - Acceptance: Determinism is byte-identical; hostile suite passes; pagination boundaries pass; the perf gate is green in two CI runs; no unbounded scan.
+  - Verify: Full core tests, two perf CI runs, manual review of the perf methodology, and the phase exit check.
+  - Dependencies: Tasks 13-18
+  - Files likely touched: `crates/core/tests/*`, `.github/workflows/ci.yml`, `docs/PERFORMANCE.md`, `tasks/index.md`
+  - Scope: Medium
+  - Status: Not started.
+
+**Checkpoint:** identical queries return identical vectors; hostile inputs never crash or leak; filters stay SQL-side; p95 meets the target or the Tantivy trigger is recorded.
+
+## Phase 3 — Change detection
+
+- [ ] Task 20: Add per-root watchers, 500 ms debounce, and one upsert queue
+  - Description: Add OS watchers per root, debounce events, and funnel create/change/delete into one idempotent upsert queue.
+  - Acceptance: A create event updates the index without polling; events coalesce; the queue is bounded or backpressured; duplicate events do not duplicate rows.
+  - Verify: Event-simulation tests for create/change/delete; duplicate-event test; queue bounds/backpressure test.
+  - Dependencies: Task 12
+  - Files likely touched: `crates/core/src/watch.rs`, `crates/core/src/change.rs`, `crates/core/tests/watch.rs`
+  - Scope: Large
+  - Status: Not started.
+
+- [ ] Task 21: Add the periodic fingerprint sweep with an injected clock and a 15-minute default
+  - Description: Scan roots on an interval, fingerprint changed paths, and reconcile through the same idempotent path.
+  - Acceptance: A simulated missed event is caught within the interval in test time; the sweep uses the injected clock; it does not scan unbounded paths; it reports errors without breaking search.
+  - Verify: Clock-injection test for missed events; sweep bounds test; error-path test; reconciliation idempotence test.
+  - Dependencies: Task 20
+  - Files likely touched: `crates/core/src/sweep.rs`, `crates/core/src/change.rs`, `crates/core/tests/sweep.rs`
+  - Scope: Large
+  - Status: Not started.
+
+- [ ] Task 22: Handle delete/prune and rename/move as delete plus insert, with FTS cleanup
+  - Description: Prune vanished paths, treat rename/move as remove plus upsert, and ensure text and FTS rows are removed.
+  - Acceptance: A deleted file disappears from files, texts, and FTS; a rename produces one new row and no old row; a move does not duplicate; no orphaned rows remain.
+  - Verify: Integration tests for delete, rename, move, and FTS absence; rerun to prove idempotence.
+  - Dependencies: Task 21
+  - Files likely touched: `crates/core/src/change.rs`, `crates/core/src/store.rs`, `crates/core/tests/change.rs`
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 23: Add watcher-failure fallback and startup reconciliation, including idempotent replay
+  - Description: If the watcher fails, degrade to sweep-only; at startup, replay pending events, prune vanished paths, and reconcile safely.
+  - Acceptance: A throwing watcher does not error the search path; reconciliation twice changes nothing; missing events are caught by the sweep; startup with a partial queue converges.
+  - Verify: Throwing-watcher test; double-reconciliation test; partial-queue startup test; sweep-caught-event test.
+  - Dependencies: Task 22
+  - Files likely touched: `crates/core/src/watch.rs`, `crates/core/src/sweep.rs`, `crates/core/tests/reconcile.rs`
+  - Scope: Large
+  - Status: Not started.
+
+- [ ] Task 24: Close the phase with create/rename/delete/move/ext-change coverage and a throwing-watcher test
+  - Description: Run the exit checks and update the phase status.
+  - Acceptance: Core tests are green; every mutation path has a test; watcher failure leaves the index consistent; idempotence holds; any latency claim is measured and recorded.
+  - Verify: Full core tests, mutation coverage report, throwing-watcher test, and `PERFORMANCE.md` if a latency number is claimed.
+  - Dependencies: Tasks 20-23
+  - Files likely touched: `crates/core/tests/*`, `docs/PERFORMANCE.md`, `tasks/index.md`
+  - Scope: Medium
+  - Status: Not started.
+
+**Checkpoint:** a simulated missed event is caught by the sweep; a watcher failure degrades to sweep-only; reconciliation twice changes nothing.
+
+## Phase 4 — Desktop shell
+
+- [ ] Task 25: Add the Tauri 2 shell, validated commands, CSP, minimal capabilities, and no HTTP client
+  - Description: Create the desktop crate, expose validated commands, lock CSP to self, minimize capabilities, and ensure no HTTP client is linked.
+  - Acceptance: Commands are registered and validated; they use `spawn_blocking`; errors are redacted; CSP/capabilities are minimal; the dependency graph has no HTTP client.
+  - Verify: `cargo check`/`clippy`/tests; inspect capabilities/CSP; dependency audit for HTTP clients; a smoke command invocation.
+  - Dependencies: Task 12
+  - Files likely touched: `crates/desktop/src-tauri/src/lib.rs`, `crates/desktop/Cargo.toml`, `tauri.conf.json`, capabilities
+  - Scope: Large
+  - Status: Not started.
+
+- [ ] Task 26: Add the React palette, virtualized results, filters, settings, and index progress
+  - Description: Build the global Ctrl+K palette, result list, filters, settings, and index progress against the service interface.
+  - Acceptance: The palette opens globally; results are virtualized; filters work; settings persist through the service; progress is honest; keyboard and focus behavior are usable.
+  - Verify: Component tests for palette/results/filters/settings/progress; keyboard/focus check; responsive check at mobile and desktop widths.
+  - Dependencies: Task 25, service interface from Task 27 if parallel
+  - Files likely touched: `app/src/...`, `app/src/components/...`
+  - Scope: Large
+  - Status: Not started.
+
+- [ ] Task 27: Add the service interface and the mock/real contract test
+  - Description: Define `OrganizerService` with mock and Tauri adapters; add a contract test that asserts identical shapes for the same calls.
+  - Acceptance: Both adapters implement the interface; the contract test passes; mock-only UI tests are labeled as such; real parity is covered.
+  - Verify: Contract test with representative calls; typecheck/lint/test; a deliberate adapter shape mismatch fails the test.
+  - Dependencies: Task 25
+  - Files likely touched: `app/src/services/...`, `app/src/services/__tests__/...`
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 28: Run the real-machine flow: index a drive, search, open, and reveal
+  - Description: Install/run the desktop shell on a real Windows machine, index a real folder or drive, search, open, and reveal.
+  - Acceptance: The flow completes; results are correct; open/reveal works; index progress and errors are honest; the machine, date, and result are recorded.
+  - Verify: Manual run with screenshots or notes; record in `docs/PERFORMANCE.md` or a notes file with hardware and result.
+  - Dependencies: Tasks 25-27
+  - Files likely touched: `docs/PERFORMANCE.md`, `tasks/index.md`, app/desktop manual notes
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 29: Close the phase with green core/app tests, the contract test, and a recorded real-machine run
+  - Description: Run the exit checks and update the phase status.
+  - Acceptance: Core/app tests and contract test are green; the real-machine flow is recorded; no HTTP client is linked; no mock-only claim stands in for real parity.
+  - Verify: Full test/build commands, `gh pr checks`, and the recorded real-machine run.
+  - Dependencies: Tasks 25-28
+  - Files likely touched: `tasks/index.md`, `docs/PERFORMANCE.md`, `.github/workflows/ci.yml`
+  - Scope: Medium
+  - Status: Not started.
+
+**Checkpoint:** the real flow works on a real Windows machine; mock and adapter shapes match; the binary has no linked HTTP client.
+
+## Phase 5 — Hardening and measurement
+
+- [ ] Task 30: Add parser fuzzing, a fixed seed corpus, and an error-path audit
+  - Description: Add `cargo-fuzz` for the query parser, a checked-in seed corpus, and an audit of scan/extraction/watcher failure paths.
+  - Acceptance: Fuzz runs clean for the agreed window; no panic or unbounded behavior on the corpus; error paths are handled and logged without leaking internal paths.
+  - Verify: Fuzz run for one hour; seed corpus review; error-path audit checklist; targeted regression tests for any found crash.
+  - Dependencies: Task 19
+  - Files likely touched: `crates/core/fuzz/`, `crates/core/tests/fuzz_corpus.rs`, error-handling code
+  - Scope: Large
+  - Status: Not started.
+
+- [ ] Task 31: Measure startup budget, first-index progress honesty, and idle CPU over five minutes
+  - Description: Measure startup, first-index progress, and idle CPU on a recorded machine; verify progress does not claim completion before work is done.
+  - Acceptance: Startup and first-index numbers are recorded; idle CPU is approximately zero over five minutes; progress is honest; no spin loop.
+  - Verify: Timed runs with hardware/OS/method; five-minute idle window; inspect CPU; compare progress states.
+  - Dependencies: Task 30, feature work complete enough to measure
+  - Files likely touched: `docs/PERFORMANCE.md`, startup/progress code
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 32: Fill `docs/PERFORMANCE.md` with measured numbers, hardware, method, corpus, and percentiles
+  - Description: Record measured p50/p95/p99, memory, errors, and environment for the claims that are ready.
+  - Acceptance: Every number has hardware, method, corpus, and date; no unmeasured target is presented as measured; the file is readable and reproducible.
+  - Verify: Read through every number; rerun one or two measurements; check labels; compare with task claims.
+  - Dependencies: Task 31
+  - Files likely touched: `docs/PERFORMANCE.md`
+  - Scope: Small
+  - Status: Not started.
+
+- [ ] Task 33: Update landing-page labels from target to measured only where the measurements exist
+  - Description: Replace target labels with measured labels only when `PERFORMANCE.md` supports them; keep target labels otherwise.
+  - Acceptance: No unmeasured number is shown as measured; every measured number links back to methodology; no invented proof.
+  - Verify: Site content review; compare every number to `PERFORMANCE.md`; build and check.
+  - Dependencies: Task 32
+  - Files likely touched: `site/...`, `docs/PERFORMANCE.md`
+  - Scope: Small
+  - Status: Not started.
+
+- [ ] Task 34: Close the phase with a clean fuzz run, recorded idle CPU, and only measured public numbers
+  - Description: Run the exit checks and update the phase status.
+  - Acceptance: Fuzz is clean for one hour; idle CPU is recorded; `PERFORMANCE.md` has only measured numbers with methodology; landing labels match.
+  - Verify: Fuzz run, idle-CPU run, `PERFORMANCE.md` review, site build, and a full read of the numbers.
+  - Dependencies: Tasks 30-33
+  - Files likely touched: `docs/PERFORMANCE.md`, `site/...`, `tasks/index.md`
+  - Scope: Medium
+  - Status: Not started.
+
+**Checkpoint:** fuzz is clean for one hour, idle CPU is recorded, and `PERFORMANCE.md` contains no unmeasured claim.
+
+## Phase 6 — Packaging and release
+
+- [ ] Task 35: Add the unsigned NSIS installer, versioned build, release workflow, and SHA256SUMS
+  - Description: Build the NSIS installer on tag `v*`, generate SHA256SUMS, and publish a GitHub Release with artifacts.
+  - Acceptance: The workflow produces an installer and checksums; the installer is labeled unsigned; the checksum file covers the shipped artifacts; the release is associated with the tag.
+  - Verify: Trigger a test tag or dry run where possible; inspect artifacts; run SHA256 verification on the build machine; document the clean-machine check separately.
+  - Dependencies: Task 29, desktop build working
+  - Files likely touched: `.github/workflows/release.yml`, `app/src-tauri/...`, `docs/...`
+  - Scope: Large
+  - Status: Not started.
+
+- [ ] Task 36: Test clean-VM install, upgrade from the previous version, and uninstall behavior
+  - Description: Install on a clean VM, upgrade from the prior release, and uninstall; record what happens to the data directory.
+  - Acceptance: Install and first run succeed; upgrade preserves or intentionally resets data per documented behavior; uninstall behavior is confirmed and documented; checksums verify on a clean machine, not just the build machine.
+  - Verify: Clean-VM run; upgrade run; uninstall run; checksum verification; record results and dates.
+  - Dependencies: Task 35
+  - Files likely touched: `docs/...`, `tasks/index.md`, release artifacts notes
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 37: Close the phase with a downloadable installer, verifying checksums on a clean machine, and documented uninstall behavior
+  - Description: Run the exit checks and update the phase status.
+  - Acceptance: The release workflow produces artifacts; a clean VM installs and verifies; checksums verify on the clean machine; uninstall behavior is documented and confirmed.
+  - Verify: Release artifacts, clean-VM logs, checksum output, uninstall notes, and a final read of the docs.
+  - Dependencies: Tasks 35-36
+  - Files likely touched: `.github/workflows/release.yml`, `docs/...`, `tasks/index.md`
+  - Scope: Medium
+  - Status: Not started.
+
+**Checkpoint:** the release workflow produces artifacts; a clean VM installs and verifies; uninstall leaves the data directory behavior documented.
+
+## Phase 7 — Landing page
+
+- [ ] Task 38: Build or review the three variants, choose a winner, and promote it to `/`
+  - Description: Review the existing variants in live mode, choose one, and promote it to `/`; retire or keep variants under `/variants`.
+  - Acceptance: Three variants exist and build; the winner is chosen with a reason; the winner is at `/`; the choice and date are recorded; the other routes behave as documented.
+  - Verify: Live review of all three; build; route check; record the winner in `tasks/index.md`.
+  - Dependencies: Task 4
+  - Files likely touched: `site/...`, `tasks/index.md`
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 39: Enforce zero third-party requests, no external fonts, target/measured labels, and accessibility
+  - Description: Enforce the site rules, check accessibility, and ensure every number is labeled.
+  - Acceptance: No third-party requests in a browser network log; no external fonts; every number is target or measured; accessibility passes or has an honest remaining-items list.
+  - Verify: Build/config review; browser network log; Lighthouse a11y or manual audit; content review for labels.
+  - Dependencies: Task 38
+  - Files likely touched: `site/...`, `tasks/index.md`
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 40: Close the phase with a successful Vercel deploy from `main`, a clean network log, and a named winner
+  - Description: Run the exit checks and update the phase status.
+  - Acceptance: Vercel deploy from `main` succeeds with `site/` as root; the deployed site has no third-party requests; the winner is named with a date; every number is labeled.
+  - Verify: Deploy URL, network log, build check, content review, and index update.
+  - Dependencies: Tasks 38-39
+  - Files likely touched: `site/...`, `tasks/index.md`, `.github/workflows/ci.yml`
+  - Scope: Medium
+  - Status: Not started.
+
+**Checkpoint:** the deployed site has no third-party requests, every number is labeled, and the winner is recorded with a date.
+
+## Phase 8 — Android spike (P2, gated)
+
+- [ ] Task 41: Write exit criteria, then scaffold the UniFFI bridge and Kotlin shell with external storage access
+  - Description: Define success/kill criteria before the spike; add the UniFFI bridge, Kotlin shell, and external storage access via scoped storage or the documented permission path.
+  - Acceptance: Exit criteria are written before coding; the scaffold builds; storage access follows the chosen OS path; the spike can scan a test folder.
+  - Verify: Exit-criteria document; build; scan a test folder; inspect permission/storage behavior.
+  - Dependencies: P1 decisions, core stability
+  - Files likely touched: `crates/ffi`, Kotlin app, Android manifest/gradle files
+  - Scope: Large
+  - Status: Not started.
+
+- [ ] Task 42: Measure scan rate, battery cost per sweep, and search p95 at 100k files on a mid-range phone
+  - Description: Run the spike against the written exit criteria on a mid-range device; record scan rate, battery cost per sweep, and search p95 at 100k files.
+  - Acceptance: Measurements are recorded with device, OS, method, and corpus; the result is compared to the pre-written exit criteria; no estimate is presented as measured.
+  - Verify: Instrumented runs; battery/energy measurement if available; search perf run; record results.
+  - Dependencies: Task 41
+  - Files likely touched: `docs/...`, Android benchmark notes, benchmark code
+  - Scope: Medium
+  - Status: Not started.
+
+- [ ] Task 43: Decide ship, narrow, or kill, with the numbers recorded either way
+  - Description: Compare the measurements to the exit criteria and make a clear decision.
+  - Acceptance: The decision is explicit; the numbers are recorded; the next step is defined; a kill decision is as honest as a ship decision.
+  - Verify: Read the decision record against the exit criteria; check that every claim has a measurement or is labeled a guess.
+  - Dependencies: Task 42
+  - Files likely touched: `docs/...`, `tasks/index.md`
+  - Scope: Small
+  - Status: Not started.
+
+**Checkpoint:** exit criteria are written before the spike and filled with real measurements, or the spike is killed with the same honesty.

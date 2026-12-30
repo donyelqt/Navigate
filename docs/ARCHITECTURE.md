@@ -26,9 +26,9 @@ CREATE TABLE files (
   mtime_ns    INTEGER NOT NULL,
   kind        TEXT NOT NULL,        -- image, pdf, docx, text, code, binary, ...
   content_indexed INTEGER NOT NULL DEFAULT 0,  -- 0 = metadata only
-  extract_version INTEGER,
+  extract_version INTEGER NOT NULL DEFAULT 0,
   status      TEXT NOT NULL,        -- ok, pending_text, failed_text, excluded
-  indexed_at  TEXT NOT NULL
+  indexed_at  INTEGER NOT NULL      -- Unix milliseconds
 );
 
 CREATE TABLE texts (
@@ -37,10 +37,7 @@ CREATE TABLE texts (
   extract_version INTEGER NOT NULL
 );
 
-CREATE VIRTUAL TABLE files_fts USING fts5(
-  path, name, content,
-  content='', contentless_delete=1
-);
+CREATE VIRTUAL TABLE files_fts USING fts5(path, name, content);
 ```
 
 Staleness rule: a row is refreshed when size or mtime differs; content extraction re-runs only when the fingerprint changed or `extract_version` is behind. Deleting a file deletes its row in one transaction, FTS included.
