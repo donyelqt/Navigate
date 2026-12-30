@@ -25,6 +25,7 @@ Build order: foundation → scanner → store → extraction → search → chan
 ## Module boundaries
 
 - `crates/core` owns scanner, store, extraction, and search. It has no Tauri or web types.
+- Core source layout: `crates/core/src/lib.rs` plus one directory per module under `crates/core/src/` (`scan/`, `store/`, `fingerprint/`).
 - `crates/desktop` owns Tauri command validation and the shell. It calls core; it does not implement index policy.
 - `app/` owns React UI and the service adapter. It does not own SQLite or filesystem policy.
 - `site/` owns the public landing page. It is a separate deployable and must not import app internals.

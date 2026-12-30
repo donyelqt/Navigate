@@ -38,7 +38,7 @@ struct ExistingFile {
     status: String,
 }
 
-const SCHEMA: &str = include_str!("../migrations/0001_init.sql");
+const SCHEMA: &str = include_str!("../../migrations/0001_init.sql");
 
 /// Open the store at `path`, creating it and applying migrations if needed.
 ///
