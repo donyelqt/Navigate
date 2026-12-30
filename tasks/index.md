@@ -22,5 +22,6 @@ One file per phase, defined in [docs/SDLC_PLAN.md](../docs/SDLC_PLAN.md). A phas
 
 ## Current state
 
-- Phase 00: scaffold written (workflows, .gitattributes, site skeleton). Not yet verified by running it. Git init pending.
-- All other phases: not started. Specs exist and are final until an ADR reverses one.
+- Phase 00: verified 2026-12-30. CI is green on main, the site builds, and Rust and frontend checks pass locally.
+- Phase 01: in progress. The recursive scanner is merged. SQLite schema/open and idempotent upsert/remove are on open PRs with green CI and verification. Checkpoint/resume, bounded parallel walk, exclusions, and the 100k smoke are not started.
+- Phase 02-08: not started. Specs exist and are final until an ADR reverses one.
