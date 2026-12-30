@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use crate::fingerprint::fingerprint_key;
+use crate::store::{FileRecord, Store};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanOptions {
@@ -147,6 +148,32 @@ pub fn scan_options(options: &ScanOptions) -> io::Result<Vec<FileEntry>> {
     Ok(files)
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SyncStats {
+    pub entries: usize,
+}
+
+pub fn sync_scan(store: &Store, entries: &[FileEntry]) -> rusqlite::Result<SyncStats> {
+    for entry in entries {
+        let record = FileRecord {
+            path: entry.path.to_string_lossy().into_owned(),
+            name: entry.name.clone(),
+            ext: entry.ext.clone(),
+            size_bytes: entry.size_bytes,
+            mtime_ns: entry.mtime_ns,
+            kind: entry.kind.clone(),
+            content_indexed: false,
+            extract_version: 0,
+            status: "indexed".into(),
+            content: None,
+        };
+        store.upsert_file(&record)?;
+    }
+    Ok(SyncStats {
+        entries: entries.len(),
+    })
+}
+
 fn walk(
     dir: &Path,
     depth: usize,
@@ -193,8 +220,9 @@ fn file_limit_error() -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{scan_files, scan_options, FileEntry, ScanOptions};
+    use super::{scan_files, scan_options, sync_scan, FileEntry, ScanOptions};
     use crate::fingerprint::fingerprint_key;
+    use crate::store::open;
     use std::fs;
     use std::path::PathBuf;
     use tempfile::TempDir;
@@ -336,6 +364,39 @@ mod tests {
         let options = ScanOptions::new(dir.path().join("missing"), 5, 100);
 
         assert!(scan_options(&options).is_err());
+    }
+
+    #[test]
+    fn sync_scan_upserts_metadata_only_entries_idempotently() {
+        let dir = TempDir::new().expect("temp dir");
+        let root = dir.path().join("files");
+        fs::create_dir(&root).expect("mkdir");
+        write(root.join("a.rs"), "a");
+
+        let options = ScanOptions::new(root.clone(), 5, 100);
+        let entries = scan_options(&options).expect("scan");
+        let store = open(&dir.path().join("index.db")).expect("open");
+
+        let first = sync_scan(&store, &entries).expect("first sync");
+        assert_eq!(first.entries, 1);
+
+        let second = sync_scan(&store, &entries).expect("second sync");
+        assert_eq!(second.entries, 1);
+
+        let files: i64 = store
+            .connection()
+            .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
+            .expect("count files");
+        let texts: i64 = store
+            .connection()
+            .query_row("SELECT count(*) FROM texts", [], |row| row.get(0))
+            .expect("count texts");
+        let fts: i64 = store
+            .connection()
+            .query_row("SELECT count(*) FROM files_fts", [], |row| row.get(0))
+            .expect("count fts");
+
+        assert_eq!((files, texts, fts), (1, 0, 1));
     }
 
     #[cfg(unix)]
