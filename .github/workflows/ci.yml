@@ -13,12 +13,8 @@ jobs:
   core:
     name: rust core
     runs-on: windows-latest
-    # activates when rust code lands (phase 1+)
-    if: |
-      !cancelled() && (
-        github.event_name != 'pull_request' ||
-        !github.event.pull_request.draft
-      )
+    # activates when rust code lands (phase 1+): every step below checks for
+    # the Cargo.toml itself, so the job skips cleanly when core is absent.
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -38,7 +34,6 @@ jobs:
   frontend:
     name: react frontend
     runs-on: ubuntu-latest
-    if: hashFiles('app/package.json') != ''
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
