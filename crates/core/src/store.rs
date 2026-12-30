@@ -223,6 +223,59 @@ impl Store {
     }
 }
 
+/// A persisted scan checkpoint for one root.
+///
+/// `cursor` is an opaque token owned by the scanner (today the last committed
+/// path); `updated_at` is Unix milliseconds. The row is replaced, not
+/// appended, so a root has at most one checkpoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checkpoint {
+    pub root: String,
+    pub cursor: String,
+    pub updated_at: i64,
+}
+
+impl Store {
+    /// Read the checkpoint for `root`, or `None` when none exists.
+    pub fn get_checkpoint(&self, root: &str) -> rusqlite::Result<Option<Checkpoint>> {
+        self.conn
+            .query_row(
+                "SELECT root, cursor, updated_at FROM checkpoint WHERE root = ?1",
+                params![root],
+                |row| {
+                    Ok(Checkpoint {
+                        root: row.get(0)?,
+                        cursor: row.get(1)?,
+                        updated_at: row.get(2)?,
+                    })
+                },
+            )
+            .optional()
+    }
+
+    /// Replace the checkpoint for `root` with `cursor`.
+    ///
+    /// The write is one transaction, so a crash cannot leave a half-written
+    /// cursor. Saving the same cursor twice is allowed and only refreshes
+    /// `updated_at`.
+    pub fn save_checkpoint(&self, root: &str, cursor: &str) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO checkpoint (root, cursor, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(root) DO UPDATE SET cursor = excluded.cursor, updated_at = excluded.updated_at",
+            params![root, cursor, now_millis()],
+        )?;
+        tx.commit()
+    }
+
+    /// Delete the checkpoint for `root`. Missing is not an error.
+    pub fn clear_checkpoint(&self, root: &str) -> rusqlite::Result<()> {
+        self.conn
+            .execute("DELETE FROM checkpoint WHERE root = ?1", params![root])
+            .map(|_| ())
+    }
+}
+
 fn now_millis() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -550,5 +603,48 @@ mod tests {
             &[],
         );
         assert_eq!(secret_hits, 0);
+    }
+
+    #[test]
+    fn checkpoint_roundtrips_and_is_clearable() {
+        let (_dir, store) = open_temp();
+
+        assert!(store.get_checkpoint("root").expect("get missing").is_none());
+
+        store.save_checkpoint("root", "b.txt").expect("save");
+        let stored = store.get_checkpoint("root").expect("get").expect("present");
+        assert_eq!(stored.root, "root");
+        assert_eq!(stored.cursor, "b.txt");
+        assert!(stored.updated_at > 0);
+
+        store.save_checkpoint("root", "c.txt").expect("overwrite");
+        let stored = store.get_checkpoint("root").expect("get").expect("present");
+        assert_eq!(stored.cursor, "c.txt");
+
+        store.clear_checkpoint("root").expect("clear");
+        assert!(store
+            .get_checkpoint("root")
+            .expect("get after clear")
+            .is_none());
+    }
+
+    #[test]
+    fn checkpoint_survives_reopen_and_missing_root_is_not_an_error() {
+        let dir = TempDir::new().expect("temp dir");
+        let path = dir.path().join("index.db");
+        {
+            let store = open(&path).expect("open");
+            store.save_checkpoint("root", "z.txt").expect("save");
+        }
+
+        let store = open(&path).expect("reopen");
+        let stored = store.get_checkpoint("root").expect("get").expect("present");
+        assert_eq!(stored.cursor, "z.txt");
+
+        store.clear_checkpoint("absent").expect("clear missing");
+        assert!(store
+            .get_checkpoint("absent")
+            .expect("get absent")
+            .is_none());
     }
 }
