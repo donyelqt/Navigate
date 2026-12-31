@@ -157,14 +157,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Large
   - Status: Merged (PR #46, #47, #48, #49).
 
-- [ ] Task 16: Move filters into SQL with indexes on ext, kind, and mtime
+- [x] Task 16: Move filters into SQL with indexes on ext, kind, and mtime
   - Description: Apply type, size, and date filters in SQL before or with the candidate query, with supporting indexes.
   - Acceptance: Filters reduce candidates in SQL; the test can observe the query plan or a bounded candidate count; results match a reference implementation; indexes exist.
   - Verify: Integration tests with a large fixture and query-plan or candidate-count assertions; compare filtered results to a reference.
   - Dependencies: Task 15
-  - Files likely touched: `crates/core/src/search.rs`, `crates/core/src/store/mod.rs`, `crates/core/tests/filters.rs`
+  - Files likely touched: `crates/core/migrations/0002_indexes.sql`, `crates/core/src/store/mod.rs`, `crates/core/src/search/mod.rs`, `crates/core/tests/filters.rs`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Merged (PR #51, #53, #54, #55, #56).
 
 - [ ] Task 17: Add bounded typo fallback, `elapsed_ms`, and empty-result guidance
   - Description: Add a bounded Levenshtein fallback only under a candidate threshold, with a bounded scan set; return elapsed time and honest empty guidance.
