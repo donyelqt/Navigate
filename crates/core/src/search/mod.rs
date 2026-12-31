@@ -1,6 +1,7 @@
 //! Search query to FTS5 MATCH expression builder.
 
 use crate::query::{Query, QueryPart};
+use crate::store::{FileRecord, Store};
 
 /// Errors from [`build_match`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,4 +29,12 @@ pub fn build_match(query: &Query) -> Result<String, SearchError> {
         }
     }
     Ok(parts.join(" AND "))
+}
+
+/// Search using the store's SQL-side filter query.
+///
+/// `type:`, `size:`, and `date:` filters are applied in SQL via
+/// [`Store::query_files`]. Terms and phrases are not filtered here yet.
+pub fn search(query: &Query, store: &Store) -> rusqlite::Result<Vec<FileRecord>> {
+    store.query_files(query)
 }
