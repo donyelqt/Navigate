@@ -215,14 +215,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Large
   - Status: Merged (PR #81, #82, #83, #84, #85).
 
-- [ ] Task 22: Handle delete/prune and rename/move as delete plus insert, with FTS cleanup
+- [x] Task 22: Handle delete/prune and rename/move as delete plus insert, with FTS cleanup
   - Description: Prune vanished paths, treat rename/move as remove plus upsert, and ensure text and FTS rows are removed.
   - Acceptance: A deleted file disappears from files, texts, and FTS; a rename produces one new row and no old row; a move does not duplicate; no orphaned rows remain.
   - Verify: Integration tests for delete, rename, move, and FTS absence; rerun to prove idempotence.
   - Dependencies: Task 21
   - Files likely touched: `crates/core/src/change.rs`, `crates/core/src/store/mod.rs`, `crates/core/tests/change.rs`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Merged (PR #87, #88).
 
 - [ ] Task 23: Add watcher-failure fallback and startup reconciliation, including idempotent replay
   - Description: If the watcher fails, degrade to sweep-only; at startup, replay pending events, prune vanished paths, and reconcile safely.
