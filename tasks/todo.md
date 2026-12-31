@@ -139,14 +139,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Medium
   - Status: Merged (PR #38, #39, #40).
 
-- [ ] Task 14: Build the escaped FTS5 MATCH parser and the hostile-input suite
+- [x] Task 14: Build the escaped FTS5 MATCH parser and the hostile-input suite
   - Description: Convert the parsed query into a safely quoted FTS5 MATCH expression. Reject or escape operators, quotes, backslashes, and injection attempts.
   - Acceptance: Normal queries search correctly; hostile inputs never crash or leak; no raw user text reaches FTS5 unescaped; the suite covers quotes, OR/AND, backslashes, unicode, long input, and token limits.
   - Verify: Unit tests for the MATCH builder and hostile cases; run the suite in CI.
   - Dependencies: Task 13
-  - Files likely touched: `crates/core/src/search.rs`, `crates/core/tests/search_hostile.rs`
+  - Files likely touched: `crates/core/src/search/mod.rs`, `crates/core/src/lib.rs`, `crates/core/tests/search_hostile.rs`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Merged (PR #42, #43, #44).
 
 - [ ] Task 15: Implement scoring and deterministic ordering with a pinned ranking corpus
   - Description: Score name, path, and content with fixed weights, prefix bonus, and tie-break by score, mtime desc, path asc.
