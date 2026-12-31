@@ -196,38 +196,34 @@ impl Store {
     /// Terms and phrases are not filtered here; they are handled by the
     /// MATCH expression in the search layer.
     pub fn query_files(&self, query: &Query) -> rusqlite::Result<Vec<FileRecord>> {
-        let mut sql = String::from(
-            "SELECT f.path, f.name, f.ext, f.size_bytes, f.mtime_ns, f.kind, \
-             f.content_indexed, f.extract_version, f.status, f.indexed_at, \
-             t.content \
-             FROM files AS f LEFT JOIN texts AS t ON t.path = f.path \
-             WHERE 1=1",
-        );
-        for part in &query.parts {
-            match part {
-                QueryPart::Type(ext) => {
-                    let escaped = ext.replace('\'', "''");
-                    sql.push_str(&format!(" AND f.ext = '{}'", escaped));
-                }
-                QueryPart::Size(spec) => {
-                    if let Some((op, bytes)) = parse_size_spec(spec) {
-                        sql.push_str(&format!(" AND f.size_bytes {op} {}", bytes));
-                    }
-                }
-                QueryPart::Date(spec) => {
-                    if let Some((op, ns)) = parse_date_spec(spec) {
-                        sql.push_str(&format!(" AND f.mtime_ns {op} {}", ns));
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        sql.push_str(" ORDER BY f.path");
-
+        let sql = filter_sql(query)?;
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([], record_from_row)?;
         rows.collect()
+    }
+
+    /// Query one page of files, applying `type:`, `size:`, and `date:`
+    /// filters in SQL.
+    ///
+    /// Returns the page records plus `has_more`: true when more rows exist
+    /// beyond `offset + limit`. Rows are ordered by path.
+    pub fn query_paged(
+        &self,
+        query: &Query,
+        limit: usize,
+        offset: usize,
+    ) -> rusqlite::Result<(Vec<FileRecord>, bool)> {
+        let sql = filter_sql(query)?;
+        let fetch = offset.saturating_add(limit);
+        let sql = format!("{} LIMIT {} OFFSET {}", sql, fetch, offset);
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut rows: Vec<FileRecord> = Vec::new();
+        for r in stmt.query_map([], record_from_row)? {
+            rows.push(r?);
+        }
+        let has_more = rows.len() > fetch;
+        let records = rows.into_iter().skip(offset).take(limit).collect();
+        Ok((records, has_more))
     }
 
     /// Query the newest `limit` files by mtime, with their content.
@@ -244,6 +240,37 @@ impl Store {
         let rows = stmt.query_map(params![limit as i64], record_from_row)?;
         rows.collect()
     }
+}
+
+fn filter_sql(query: &Query) -> rusqlite::Result<String> {
+    let mut sql = String::from(
+        "SELECT f.path, f.name, f.ext, f.size_bytes, f.mtime_ns, f.kind, \
+         f.content_indexed, f.extract_version, f.status, f.indexed_at, \
+         t.content \
+         FROM files AS f LEFT JOIN texts AS t ON t.path = f.path \
+         WHERE 1=1",
+    );
+    for part in &query.parts {
+        match part {
+            QueryPart::Type(ext) => {
+                let escaped = ext.replace('\'', "''");
+                sql.push_str(&format!(" AND f.ext = '{}'", escaped));
+            }
+            QueryPart::Size(spec) => {
+                if let Some((op, bytes)) = parse_size_spec(spec) {
+                    sql.push_str(&format!(" AND f.size_bytes {op} {}", bytes));
+                }
+            }
+            QueryPart::Date(spec) => {
+                if let Some((op, ns)) = parse_date_spec(spec) {
+                    sql.push_str(&format!(" AND f.mtime_ns {op} {}", ns));
+                }
+            }
+            _ => {}
+        }
+    }
+    sql.push_str(" ORDER BY f.path");
+    Ok(sql)
 }
 
 /// A persisted scan checkpoint for one root.
