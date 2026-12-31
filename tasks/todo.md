@@ -233,14 +233,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Large
   - Status: Merged (PR #89, #90, #91).
 
-- [ ] Task 24: Close the phase with create/rename/delete/move/ext-change coverage and a throwing-watcher test
+- [x] Task 24: Close the phase with create/rename/delete/move/ext-change coverage and a throwing-watcher test
   - Description: Run the exit checks and update the phase status.
   - Acceptance: Core tests are green; every mutation path has a test; watcher failure leaves the index consistent; idempotence holds; any latency claim is measured and recorded.
   - Verify: Full core tests, mutation coverage report, throwing-watcher test, and `PERFORMANCE.md` if a latency number is claimed.
   - Dependencies: Tasks 20-23
   - Files likely touched: `crates/core/tests/*`, `docs/PERFORMANCE.md`, `tasks/index.md`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Merged (PR #92, #93, #94).
 
 **Checkpoint:** a simulated missed event is caught by the sweep; a watcher failure degrades to sweep-only; reconciliation twice changes nothing.
 
