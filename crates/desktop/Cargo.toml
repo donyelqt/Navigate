@@ -1,7 +1,0 @@
-[package]
-name = "navigate-desktop"
-version = "0.1.0"
-edition = "2021"
-rust-version = "1.89"
-description = "Tauri shell placeholder for the navigate desktop app"
-license = "MIT"
