@@ -34,7 +34,7 @@ pub fn score_record(record: &FileRecord, query: &Query) -> f64 {
             if record
                 .content
                 .as_deref()
-                .map_or(false, |c| c.contains(term))
+                .is_some_and(|c| c.contains(term))
             {
                 score += WEIGHT_CONTENT;
             }
@@ -43,7 +43,7 @@ pub fn score_record(record: &FileRecord, query: &Query) -> f64 {
                 || record
                     .content
                     .as_deref()
-                    .map_or(false, |c| c.starts_with(term))
+                    .is_some_and(|c| c.starts_with(term))
             {
                 score += PREFIX_BONUS;
             }
