@@ -155,7 +155,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Dependencies: Task 14
   - Files likely touched: `crates/core/src/score/mod.rs`, `crates/core/src/lib.rs`, `crates/core/tests/ranking.rs`
   - Scope: Large
-  - Status: Merged (PR #46, #47, #49).
+  - Status: Merged (PR #46, #47, #48, #49).
 
 - [ ] Task 16: Move filters into SQL with indexes on ext, kind, and mtime
   - Description: Apply type, size, and date filters in SQL before or with the candidate query, with supporting indexes.
