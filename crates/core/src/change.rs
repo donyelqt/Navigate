@@ -50,7 +50,7 @@ impl std::error::Error for ApplyError {}
 /// `push` returns false when the queue is full, so a slow consumer
 /// backpressures the producer. `drain` returns the pending changes in
 /// first-in-first-out order.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct ChangeQueue {
     capacity: usize,
     pending: VecDeque<Change>,
