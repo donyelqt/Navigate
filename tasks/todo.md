@@ -182,16 +182,16 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Dependencies: Task 17
   - Files likely touched: `crates/core/src/store/mod.rs`, `crates/core/src/search/mod.rs`, `crates/core/tests/pagination.rs`, `crates/core/tests/perf.rs`, `.github/workflows/ci.yml`, `docs/PERFORMANCE.md`
   - Scope: Large
-  - Status: Merged (PR #64, #65, #67, #68, #69, #70, #71).
+  - Status: Merged (PR #64, #65, #67, #68, #69, #70, #71, #72).
 
-- [ ] Task 19: Close the phase with determinism, hostile-input, pagination, and perf evidence
+- [x] Task 19: Close the phase with determinism, hostile-input, pagination, and perf evidence
   - Description: Run the exit checks and update the phase status.
   - Acceptance: Determinism is byte-identical; hostile suite passes; pagination boundaries pass; the perf gate is green in two CI runs; no unbounded scan.
   - Verify: Full core tests, two perf CI runs, manual review of the perf methodology, and the phase exit check.
   - Dependencies: Tasks 13-18
   - Files likely touched: `crates/core/tests/*`, `.github/workflows/ci.yml`, `docs/PERFORMANCE.md`, `tasks/index.md`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Merged (PR #73).
 
 **Checkpoint:** identical queries return identical vectors; hostile inputs never crash or leak; filters stay SQL-side; p95 meets the target or the Tantivy trigger is recorded.
 
