@@ -6,5 +6,6 @@
 pub mod fingerprint;
 pub mod query;
 pub mod scan;
+pub mod score;
 pub mod search;
 pub mod store;
