@@ -13,7 +13,8 @@ The spec is the behavior contract. The plan is the sequence. The todo is the wor
 
 - Phase 00: verified 2026-12-30. CI is green on main, the site builds, and Rust and app checks pass locally.
 - Phase 01: verified 2026-12-31. Scanner traversal, options, exclusions, and the file limit are merged (PR #15). The SQLite schema and idempotent upsert/remove merged in PRs #12 and #13, with the schema in `crates/core/migrations/0001_init.sql` (PR #29). Metadata-only sync and root-scoped removal are merged (PR #16), with integration tests in PR #24. Checkpoint storage merged in PR #18; batched resume merged in PR #31. The 100k smoke merged in PR #33. Scanner and sync tests live in `crates/core/tests/scan_store.rs`. Core modules now live in per-module src directories (PR #30).
-- Phase 02-08: not started. The spec and plan are final until an ADR reverses one.
+- Phase 02: verified 2027-01-01. Search split (PRs #42, #43, #44), ranking and scoring (PRs #46, #47, #48, #49), filters (PRs #51, #53, #54, #55, #56, #57), typo fallback (PRs #58, #59, #60, #61, #62, #63), pagination with has_more (PRs #64, #65, #67, #68, #69, #70, #71, #72), and phase exit (PR #73).
+- Phase 03-08: not started. The spec and plan are final until an ADR reverses one.
 
 ## Rules
 
@@ -30,7 +31,7 @@ The spec is the behavior contract. The plan is the sequence. The todo is the wor
 |---|---|---|
 | 00 scaffold and CI | Verified | CI green on a PR; app and site builds green; fresh-clone format check clean |
 | 01 scanner and store | Verified | Cold and resumed scans match; re-scan is a no-op; limits enforced; 100k smoke recorded |
-| 02 search engine | Not started | Determinism, hostile inputs, pagination, and two CI perf runs green |
+| 02 search engine | Verified | Determinism, hostile inputs, pagination, and two CI perf runs green |
 | 03 change detection | Not started | Watcher, sweep, delete/prune, rename/move, watcher failure, and reconciliation tests green |
 | 04 desktop shell | Not started | Core/app tests, contract test, and a recorded real-machine flow green |
 | 05 hardening and measurement | Not started | One-hour fuzz clean, idle CPU recorded, PERFORMANCE.md measured-only |
