@@ -34,12 +34,13 @@ pub fn build_match(query: &Query) -> Result<String, SearchError> {
     Ok(parts.join(" AND "))
 }
 
-/// Search result: matched records, elapsed time, and guidance for empty
-/// result sets.
+/// Search result: matched records, elapsed time, guidance for empty
+/// result sets, and `has_more` for paged searches.
 pub struct SearchResult {
     pub records: Vec<FileRecord>,
     pub elapsed_ms: u64,
     pub guidance: Option<String>,
+    pub has_more: bool,
 }
 
 /// Search using the store's SQL-side filter query.
@@ -65,5 +66,40 @@ pub fn search(query: &Query, store: &Store) -> rusqlite::Result<SearchResult> {
         records,
         elapsed_ms,
         guidance,
+        has_more: false,
+    })
+}
+
+/// Search one page using the store's SQL-side filter query.
+///
+/// `type:`, `size:`, and `date:` filters are applied in SQL via
+/// [`Store::query_paged`]. When the page query returns no records, a
+/// bounded typo fallback scans the 50 newest rows. `has_more` reports
+/// whether more rows exist beyond `offset + limit`.
+pub fn search_paged(
+    query: &Query,
+    store: &Store,
+    limit: usize,
+    offset: usize,
+) -> rusqlite::Result<SearchResult> {
+    let start = Instant::now();
+    let (mut records, mut has_more) = store.query_paged(query, limit, offset)?;
+    let mut guidance = None;
+    if records.is_empty() {
+        let newest = store.query_newest(50)?;
+        let matched = typo::find_close_matches(query, &newest);
+        if !matched.is_empty() {
+            records = matched;
+            has_more = false;
+        } else {
+            guidance = Some("no matches found".to_string());
+        }
+    }
+    let elapsed_ms = start.elapsed().as_millis() as u64;
+    Ok(SearchResult {
+        records,
+        elapsed_ms,
+        guidance,
+        has_more,
     })
 }
