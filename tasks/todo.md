@@ -130,14 +130,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
 
 ## Phase 2 — Search engine
 
-- [ ] Task 13: Implement the query parser for quoted phrases, filters, token bounds, and honest errors
+- [x] Task 13: Implement the query parser for quoted phrases, filters, token bounds, and honest errors
   - Description: Parse phrases, `type:`, `size:`, `date:`, plain tokens, and malformed input. Bound token count and length.
   - Acceptance: Valid queries produce a token/filter AST; malformed input returns a safe error; quoted phrases are preserved; filters parse with units and dates; no unbounded input.
   - Verify: Unit tests for valid and invalid queries, phrases, filters, token bounds, and error shape.
   - Dependencies: Task 12
-  - Files likely touched: `crates/core/src/search.rs`, `crates/core/src/query.rs`, `crates/core/tests/query.rs`
+  - Files likely touched: `crates/core/src/query/mod.rs`, `crates/core/src/lib.rs`, `crates/core/tests/query.rs`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Merged (PR #38, #39, #40).
 
 - [ ] Task 14: Build the escaped FTS5 MATCH parser and the hostile-input suite
   - Description: Convert the parsed query into a safely quoted FTS5 MATCH expression. Reject or escape operators, quotes, backslashes, and injection attempts.
