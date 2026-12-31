@@ -31,11 +31,7 @@ pub fn score_record(record: &FileRecord, query: &Query) -> f64 {
             if record.path.contains(term) {
                 score += WEIGHT_PATH;
             }
-            if record
-                .content
-                .as_deref()
-                .is_some_and(|c| c.contains(term))
-            {
+            if record.content.as_deref().is_some_and(|c| c.contains(term)) {
                 score += WEIGHT_CONTENT;
             }
             if record.name.starts_with(term)
