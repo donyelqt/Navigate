@@ -11,3 +11,4 @@ pub mod score;
 pub mod search;
 pub mod store;
 pub mod typo;
+pub mod watch;
