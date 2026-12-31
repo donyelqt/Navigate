@@ -9,5 +9,3 @@ license = "MIT"
 [dependencies]
 tauri = { version = "2" }
 serde = { version = "1", features = ["derive"] }
-
-[workspace]
