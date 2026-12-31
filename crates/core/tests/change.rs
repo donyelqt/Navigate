@@ -141,3 +141,23 @@ fn replaying_rename_changes_changes_nothing() {
     assert_eq!(count(&store, "files", &old_key), 0);
     assert_eq!(count(&store, "files", &new_key), 1);
 }
+
+#[test]
+fn extension_change_is_remove_old_plus_create_new() {
+    let (dir, store) = open_temp();
+    let old = dir.path().join("a.txt");
+    std::fs::write(&old, "hello").expect("write");
+    index_file(&store, &old, "hello");
+    let new = dir.path().join("a.md");
+    std::fs::write(&new, "hello").expect("write");
+
+    apply_change(&store, &Change::Removed(old.clone())).expect("apply change");
+    apply_change(&store, &Change::Created(new.clone())).expect("apply change");
+
+    let old_key = key_of(&old);
+    let new_key = key_of(&new);
+    assert_eq!(count(&store, "files", &old_key), 0);
+    assert_eq!(count(&store, "texts", &old_key), 0);
+    assert_eq!(count(&store, "files_fts", &old_key), 0);
+    assert_eq!(count(&store, "files", &new_key), 1);
+}
