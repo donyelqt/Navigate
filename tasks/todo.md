@@ -206,14 +206,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Large
   - Status: Merged (PR #74, #75, #76, #77, #78, #79).
 
-- [ ] Task 21: Add the periodic fingerprint sweep with an injected clock and a 15-minute default
+- [x] Task 21: Add the periodic fingerprint sweep with an injected clock and a 15-minute default
   - Description: Scan roots on an interval, fingerprint changed paths, and reconcile through the same idempotent path.
   - Acceptance: A simulated missed event is caught within the interval in test time; the sweep uses the injected clock; it does not scan unbounded paths; it reports errors without breaking search.
   - Verify: Clock-injection test for missed events; sweep bounds test; error-path test; reconciliation idempotence test.
   - Dependencies: Task 20
   - Files likely touched: `crates/core/src/sweep.rs`, `crates/core/src/change.rs`, `crates/core/tests/sweep.rs`
   - Scope: Large
-  - Status: Not started.
+  - Status: Merged (PR #81, #82, #83).
 
 - [ ] Task 22: Handle delete/prune and rename/move as delete plus insert, with FTS cleanup
   - Description: Prune vanished paths, treat rename/move as remove plus upsert, and ensure text and FTS rows are removed.
