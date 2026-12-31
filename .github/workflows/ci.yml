@@ -30,6 +30,11 @@ jobs:
       - name: test
         if: hashFiles('crates/**/Cargo.toml') != ''
         run: cargo test --workspace
+      - name: perf gate
+        if: hashFiles('crates/**/Cargo.toml') != ''
+        run: |
+          cargo test --test perf --locked -- --ignored
+          cargo test --test perf --locked -- --ignored
 
   frontend:
     name: react frontend
