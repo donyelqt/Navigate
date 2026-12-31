@@ -8,6 +8,7 @@ out/
 # rust / tauri
 target/
 crates/desktop/gen/schemas/
+crates/desktop/src-tauri/gen/
 
 # environments
 .env
