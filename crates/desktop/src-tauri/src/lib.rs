@@ -54,7 +54,10 @@ async fn echo(text: String) -> SafeErrorResponse {
     }
 }
 
-/// Configure the Tauri shell with the registered commands.
+/// Start the Tauri shell.
 pub fn configure() {
-    let _builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![echo]);
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![echo])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
 }
