@@ -16,9 +16,7 @@ pub fn levenshtein(a: &str, b: &str) -> usize {
         curr[0] = i;
         for j in 1..=b.len() {
             let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
-            curr[j] = (prev[j - 1] + cost)
-                .min(prev[j] + 1)
-                .min(curr[j - 1] + 1);
+            curr[j] = (prev[j - 1] + cost).min(prev[j] + 1).min(curr[j - 1] + 1);
         }
         std::mem::swap(&mut prev, &mut curr);
     }
@@ -50,8 +48,7 @@ pub fn find_close_matches(query: &Query, records: &[FileRecord]) -> Vec<FileReco
         for t in &terms {
             if close(&r.name, t, MAX_TYPO_DISTANCE)
                 || close(&r.path, t, MAX_TYPO_DISTANCE)
-                || r
-                    .content
+                || r.content
                     .as_deref()
                     .is_some_and(|c| close(c, t, MAX_TYPO_DISTANCE))
             {
