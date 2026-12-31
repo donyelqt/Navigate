@@ -197,14 +197,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
 
 ## Phase 3 — Change detection
 
-- [ ] Task 20: Add per-root watchers, 500 ms debounce, and one upsert queue
+- [x] Task 20: Add per-root watchers, 500 ms debounce, and one upsert queue
   - Description: Add OS watchers per root, debounce events, and funnel create/change/delete into one idempotent upsert queue.
   - Acceptance: A create event updates the index without polling; events coalesce; the queue is bounded or backpressured; duplicate events do not duplicate rows.
   - Verify: Event-simulation tests for create/change/delete; duplicate-event test; queue bounds/backpressure test.
   - Dependencies: Task 12
   - Files likely touched: `crates/core/src/watch.rs`, `crates/core/src/change.rs`, `crates/core/tests/watch.rs`
   - Scope: Large
-  - Status: Not started.
+  - Status: Merged (PR #74, #75, #76, #77, #78, #79).
 
 - [ ] Task 21: Add the periodic fingerprint sweep with an injected clock and a 15-minute default
   - Description: Scan roots on an interval, fingerprint changed paths, and reconcile through the same idempotent path.
