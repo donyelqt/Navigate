@@ -224,14 +224,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Medium
   - Status: Merged (PR #87, #88).
 
-- [ ] Task 23: Add watcher-failure fallback and startup reconciliation, including idempotent replay
+- [x] Task 23: Add watcher-failure fallback and startup reconciliation, including idempotent replay
   - Description: If the watcher fails, degrade to sweep-only; at startup, replay pending events, prune vanished paths, and reconcile safely.
   - Acceptance: A throwing watcher does not error the search path; reconciliation twice changes nothing; missing events are caught by the sweep; startup with a partial queue converges.
   - Verify: Throwing-watcher test; double-reconciliation test; partial-queue startup test; sweep-caught-event test.
   - Dependencies: Task 22
   - Files likely touched: `crates/core/src/watch.rs`, `crates/core/src/sweep.rs`, `crates/core/tests/reconcile.rs`
   - Scope: Large
-  - Status: Not started.
+  - Status: Merged (PR #89, #90, #91).
 
 - [ ] Task 24: Close the phase with create/rename/delete/move/ext-change coverage and a throwing-watcher test
   - Description: Run the exit checks and update the phase status.
