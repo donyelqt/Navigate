@@ -246,14 +246,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
 
 ## Phase 4 — Desktop shell
 
-- [ ] Task 25: Add the Tauri 2 shell, validated commands, CSP, minimal capabilities, and no HTTP client
+- [x] Task 25: Add the Tauri 2 shell, validated commands, CSP, minimal capabilities, and no HTTP client
   - Description: Create the desktop crate, expose validated commands, lock CSP to self, minimize capabilities, and ensure no HTTP client is linked.
   - Acceptance: Commands are registered and validated; they use `spawn_blocking`; errors are redacted; CSP/capabilities are minimal; the dependency graph has no HTTP client.
   - Verify: `cargo check`/`clippy`/tests; inspect capabilities/CSP; dependency audit for HTTP clients; a smoke command invocation.
   - Dependencies: Task 12
   - Files likely touched: `crates/desktop/src-tauri/src/lib.rs`, `crates/desktop/Cargo.toml`, `tauri.conf.json`, capabilities
   - Scope: Large
-  - Status: Not started.
+  - Status: Merged (PR #95, #96, #97, #98, #99, #100, #101, #102, #103, #104, #105, #106, #107, #108, #109, #110, #111).
 
 - [ ] Task 26: Add the React palette, virtualized results, filters, settings, and index progress
   - Description: Build the global Ctrl+K palette, result list, filters, settings, and index progress against the service interface.
