@@ -213,7 +213,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Dependencies: Task 20
   - Files likely touched: `crates/core/src/sweep.rs`, `crates/core/src/change.rs`, `crates/core/tests/sweep.rs`
   - Scope: Large
-  - Status: Merged (PR #81, #82, #83, #84).
+  - Status: Merged (PR #81, #82, #83, #84, #85).
 
 - [ ] Task 22: Handle delete/prune and rename/move as delete plus insert, with FTS cleanup
   - Description: Prune vanished paths, treat rename/move as remove plus upsert, and ensure text and FTS rows are removed.
