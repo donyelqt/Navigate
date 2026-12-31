@@ -14,7 +14,7 @@ The spec is the behavior contract. The plan is the sequence. The todo is the wor
 - Phase 00: verified 2026-12-30. CI is green on main, the site builds, and Rust and app checks pass locally.
 - Phase 01: verified 2026-12-31. Scanner traversal, options, exclusions, and the file limit are merged (PR #15). The SQLite schema and idempotent upsert/remove merged in PRs #12 and #13, with the schema in `crates/core/migrations/0001_init.sql` (PR #29). Metadata-only sync and root-scoped removal are merged (PR #16), with integration tests in PR #24. Checkpoint storage merged in PR #18; batched resume merged in PR #31. The 100k smoke merged in PR #33. Scanner and sync tests live in `crates/core/tests/scan_store.rs`. Core modules now live in per-module src directories (PR #30).
 - Phase 02: verified 2027-01-01. Search split (PRs #42, #43, #44), ranking and scoring (PRs #46, #47, #48, #49), filters (PRs #51, #53, #54, #55, #56, #57), typo fallback (PRs #58, #59, #60, #61, #62, #63), pagination with has_more (PRs #64, #65, #67, #68, #69, #70, #71, #72), and phase exit (PR #73).
-- Phase 03-08: not started. The spec and plan are final until an ADR reverses one.
+- Phase 03: verified 2027-01-01. Change detection merged (PRs #74–#92); phase exit and coverage report merged (PR #93).
 
 ## Rules
 
@@ -32,9 +32,20 @@ The spec is the behavior contract. The plan is the sequence. The todo is the wor
 | 00 scaffold and CI | Verified | CI green on a PR; app and site builds green; fresh-clone format check clean |
 | 01 scanner and store | Verified | Cold and resumed scans match; re-scan is a no-op; limits enforced; 100k smoke recorded |
 | 02 search engine | Verified | Determinism, hostile inputs, pagination, and two CI perf runs green |
-| 03 change detection | Not started | Watcher, sweep, delete/prune, rename/move, watcher failure, and reconciliation tests green |
+| 03 change detection | Verified | Watcher, sweep, delete/prune, rename/move, extension change, and watcher failure tests green |
 | 04 desktop shell | Not started | Core/app tests, contract test, and a recorded real-machine flow green |
 | 05 hardening and measurement | Not started | One-hour fuzz clean, idle CPU recorded, PERFORMANCE.md measured-only |
 | 06 packaging and release | Not started | Clean-VM install, upgrade, uninstall, and checksum verification pass |
 | 07 landing page | Not started | Vercel deploy from main, zero third-party requests, winner recorded |
 | 08 Android spike | Not started | Exit criteria written and measured, or an honest kill decision recorded |
+
+## Phase 03 mutation coverage
+
+- Created: `crates/core/tests/watch.rs` (`create_event_updates_index_without_polling`, `duplicate_create_events_produce_one_row`), `crates/core/tests/sweep.rs` (`sweep_catches_a_missed_event`).
+- Changed: `crates/core/tests/watch.rs` (`debounce_keeps_last_change_per_path`).
+- Removed: `crates/core/tests/change.rs` (`removed_change_deletes_files_texts_and_fts_rows`), `crates/core/tests/watch.rs` (`removed_event_deletes_row`).
+- Rename: `crates/core/tests/change.rs` (`rename_is_remove_old_plus_create_new_with_no_old_row`, `replaying_rename_changes_changes_nothing`).
+- Move: `crates/core/tests/change.rs` (`move_does_not_duplicate_rows`).
+- Extension change: `crates/core/tests/change.rs` (`extension_change_is_remove_old_plus_create_new`).
+- Watcher failure: `crates/core/tests/reconcile.rs` (`throwing_watcher_degrades_to_sweep_only`).
+- Idempotence: `crates/core/tests/reconcile.rs` (`double_reconciliation_changes_nothing`), `crates/core/tests/change.rs` (`replaying_rename_changes_changes_nothing`).
