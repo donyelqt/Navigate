@@ -175,14 +175,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Medium
   - Status: Merged (PR #58, #59, #60, #61, #62).
 
-- [ ] Task 18: Add pagination and a 100k-row perf gate, run in CI twice
+- [x] Task 18: Add pagination and a 100k-row perf gate, run in CI twice
   - Description: Implement limit/offset with `has_more`, boundary handling, and a 100k-row p95 gate below 300 ms on the recorded hardware class. The 100k rows match Task 11's corpus scale, not 1M.
   - Acceptance: Offset/limit boundaries are correct; `has_more` math is right; the perf gate passes twice in CI; the number is recorded with methodology.
   - Verify: Pagination tests; perf test run twice in CI; `docs/PERFORMANCE.md` entry if measured.
   - Dependencies: Task 17
-  - Files likely touched: `crates/core/src/search.rs`, `crates/core/tests/pagination.rs`, `crates/core/tests/perf.rs`, `docs/PERFORMANCE.md`
+  - Files likely touched: `crates/core/src/store/mod.rs`, `crates/core/src/search/mod.rs`, `crates/core/tests/pagination.rs`, `crates/core/tests/perf.rs`, `.github/workflows/ci.yml`, `docs/PERFORMANCE.md`
   - Scope: Large
-  - Status: Not started.
+  - Status: Merged (PR #64, #65, #67, #68, #69, #70, #71).
 
 - [ ] Task 19: Close the phase with determinism, hostile-input, pagination, and perf evidence
   - Description: Run the exit checks and update the phase status.
