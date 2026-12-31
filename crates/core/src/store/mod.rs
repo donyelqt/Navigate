@@ -229,6 +229,21 @@ impl Store {
         let rows = stmt.query_map([], record_from_row)?;
         rows.collect()
     }
+
+    /// Query the newest `limit` files by mtime, with their content.
+    pub fn query_newest(&self, limit: usize) -> rusqlite::Result<Vec<FileRecord>> {
+        let sql = String::from(
+            "SELECT f.path, f.name, f.ext, f.size_bytes, f.mtime_ns, f.kind, \
+             f.content_indexed, f.extract_version, f.status, f.indexed_at, \
+             t.content \
+             FROM files AS f LEFT JOIN texts AS t ON t.path = f.path \
+             ORDER BY f.mtime_ns DESC \
+             LIMIT ?",
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![limit as i64], record_from_row)?;
+        rows.collect()
+    }
 }
 
 /// A persisted scan checkpoint for one root.
