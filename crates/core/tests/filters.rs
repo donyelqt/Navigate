@@ -63,7 +63,7 @@ fn paths(query: &str) -> Vec<String> {
     let q = parse_query(query).expect("parse query");
     let (_dir, store) = setup();
     let results = search(&q, &store).expect("search");
-    results.into_iter().map(|r| r.path).collect()
+    results.records.into_iter().map(|r| r.path).collect()
 }
 
 #[test]

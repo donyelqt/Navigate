@@ -1,7 +1,10 @@
 //! Search query to FTS5 MATCH expression builder.
 
+use std::time::Instant;
+
 use crate::query::{Query, QueryPart};
 use crate::store::{FileRecord, Store};
+use crate::typo;
 
 /// Errors from [`build_match`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,10 +34,36 @@ pub fn build_match(query: &Query) -> Result<String, SearchError> {
     Ok(parts.join(" AND "))
 }
 
+/// Search result: matched records, elapsed time, and guidance for empty
+/// result sets.
+pub struct SearchResult {
+    pub records: Vec<FileRecord>,
+    pub elapsed_ms: u64,
+    pub guidance: Option<String>,
+}
+
 /// Search using the store's SQL-side filter query.
 ///
 /// `type:`, `size:`, and `date:` filters are applied in SQL via
-/// [`Store::query_files`]. Terms and phrases are not filtered here yet.
-pub fn search(query: &Query, store: &Store) -> rusqlite::Result<Vec<FileRecord>> {
-    store.query_files(query)
+/// [`Store::query_files`]. When the filter query returns no records, a
+/// bounded typo fallback scans the 50 newest rows.
+pub fn search(query: &Query, store: &Store) -> rusqlite::Result<SearchResult> {
+    let start = Instant::now();
+    let mut records = store.query_files(query)?;
+    let mut guidance = None;
+    if records.is_empty() {
+        let newest = store.query_newest(50)?;
+        let matched = typo::find_close_matches(query, &newest);
+        if !matched.is_empty() {
+            records = matched;
+        } else {
+            guidance = Some("no matches found".to_string());
+        }
+    }
+    let elapsed_ms = start.elapsed().as_millis() as u64;
+    Ok(SearchResult {
+        records,
+        elapsed_ms,
+        guidance,
+    })
 }
