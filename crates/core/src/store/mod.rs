@@ -214,15 +214,16 @@ impl Store {
         offset: usize,
     ) -> rusqlite::Result<(Vec<FileRecord>, bool)> {
         let sql = filter_sql(query)?;
-        let fetch = offset.saturating_add(limit);
+        let window = offset.saturating_add(limit);
+        let fetch = window.saturating_add(1);
         let sql = format!("{} LIMIT {} OFFSET {}", sql, fetch, offset);
         let mut stmt = self.conn.prepare(&sql)?;
         let mut rows: Vec<FileRecord> = Vec::new();
         for r in stmt.query_map([], record_from_row)? {
             rows.push(r?);
         }
-        let has_more = rows.len() > fetch;
-        let records = rows.into_iter().skip(offset).take(limit).collect();
+        let has_more = rows.len() > limit;
+        let records = rows.into_iter().take(limit).collect();
         Ok((records, has_more))
     }
 
