@@ -203,24 +203,20 @@ impl Store {
              FROM files AS f LEFT JOIN texts AS t ON t.path = f.path \
              WHERE 1=1",
         );
-        let mut params: Vec<String> = Vec::new();
-
         for part in &query.parts {
             match part {
                 QueryPart::Type(ext) => {
-                    sql.push_str(" AND f.ext = ?");
-                    params.push(ext.clone());
+                    let escaped = ext.replace('\'', "''");
+                    sql.push_str(&format!(" AND f.ext = '{}'", escaped));
                 }
                 QueryPart::Size(spec) => {
                     if let Some((op, bytes)) = parse_size_spec(spec) {
-                        sql.push_str(&format!(" AND f.size_bytes {op} ?"));
-                        params.push(bytes.to_string());
+                        sql.push_str(&format!(" AND f.size_bytes {op} {}", bytes));
                     }
                 }
                 QueryPart::Date(spec) => {
                     if let Some((op, ns)) = parse_date_spec(spec) {
-                        sql.push_str(&format!(" AND f.mtime_ns {op} ?"));
-                        params.push(ns.to_string());
+                        sql.push_str(&format!(" AND f.mtime_ns {op} {}", ns));
                     }
                 }
                 _ => {}
@@ -229,10 +225,8 @@ impl Store {
 
         sql.push_str(" ORDER BY f.path");
 
-        let param_refs: Vec<&dyn rusqlite::ToSql> =
-            params.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(&param_refs[..], record_from_row)?;
+        let rows = stmt.query_map([], record_from_row)?;
         rows.collect()
     }
 }
@@ -308,7 +302,7 @@ fn record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileRecord> {
         content_indexed: row.get::<_, i64>(6)? != 0,
         extract_version: row.get::<_, i64>(7)? as u32,
         status: row.get(8)?,
-        content: row.get(9)?,
+        content: row.get(10)?,
     })
 }
 
@@ -320,19 +314,14 @@ fn parse_size_spec(spec: &str) -> Option<(String, i64)> {
         '=' => "=",
         _ => return None,
     };
-    let mut digits = String::new();
-    for c in chars.by_ref() {
-        if c.is_ascii_digit() {
-            digits.push(c);
-        } else {
-            break;
-        }
-    }
-    if digits.is_empty() {
+    let rest: String = chars.collect();
+    let digits_end = rest.find(|c: char| !c.is_ascii_digit())?;
+    if digits_end == 0 {
         return None;
     }
-    let unit: String = chars.collect();
-    let multiplier: i64 = match unit.as_str() {
+    let digits = &rest[..digits_end];
+    let unit = &rest[digits_end..];
+    let multiplier: i64 = match unit {
         "b" => 1,
         "kb" => 1024,
         "mb" => 1024 * 1024,
