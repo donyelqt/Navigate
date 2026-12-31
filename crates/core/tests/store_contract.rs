@@ -11,14 +11,14 @@ fn open_temp() -> (TempDir, Store) {
 }
 
 #[test]
-fn open_creates_the_v1_schema_with_wal_and_fts5() {
+fn open_creates_the_v2_schema_with_wal_and_fts5() {
     let (_dir, store) = open_temp();
     let conn = store.connection();
 
     let version: i32 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("read user_version");
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
 
     for table in ["files", "texts", "files_fts", "checkpoint", "settings"] {
         let exists: i64 = conn
@@ -73,7 +73,7 @@ fn open_is_idempotent_and_preserves_rows() {
         .connection()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("read user_version");
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
 
     let rows: i64 = store
         .connection()

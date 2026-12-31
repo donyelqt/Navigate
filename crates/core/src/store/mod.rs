@@ -5,7 +5,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-pub const SCHEMA_VERSION: i32 = 1;
+use crate::query::{Query, QueryPart};
+
+pub const SCHEMA_VERSION: i32 = 2;
 
 /// One file's metadata plus the extracted text that is indexed for it.
 ///
@@ -39,6 +41,7 @@ struct ExistingFile {
 }
 
 const SCHEMA: &str = include_str!("../../migrations/0001_init.sql");
+const MIGRATION_0002: &str = include_str!("../../migrations/0002_indexes.sql");
 
 /// Open the store at `path`, creating it and applying migrations if needed.
 ///
@@ -187,6 +190,51 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+
+    /// Query files, applying `type:`, `size:`, and `date:` filters in SQL.
+    ///
+    /// Terms and phrases are not filtered here; they are handled by the
+    /// MATCH expression in the search layer.
+    pub fn query_files(&self, query: &Query) -> rusqlite::Result<Vec<FileRecord>> {
+        let mut sql = String::from(
+            "SELECT f.path, f.name, f.ext, f.size_bytes, f.mtime_ns, f.kind, \
+             f.content_indexed, f.extract_version, f.status, f.indexed_at, \
+             t.content \
+             FROM files AS f LEFT JOIN texts AS t ON t.path = f.path \
+             WHERE 1=1",
+        );
+        let mut params: Vec<String> = Vec::new();
+
+        for part in &query.parts {
+            match part {
+                QueryPart::Type(ext) => {
+                    sql.push_str(" AND f.ext = ?");
+                    params.push(ext.clone());
+                }
+                QueryPart::Size(spec) => {
+                    if let Some((op, bytes)) = parse_size_spec(spec) {
+                        sql.push_str(&format!(" AND f.size_bytes {op} ?"));
+                        params.push(bytes.to_string());
+                    }
+                }
+                QueryPart::Date(spec) => {
+                    if let Some((op, ns)) = parse_date_spec(spec) {
+                        sql.push_str(&format!(" AND f.mtime_ns {op} ?"));
+                        params.push(ns.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        sql.push_str(" ORDER BY f.path");
+
+        let param_refs: Vec<&dyn rusqlite::ToSql> =
+            params.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(&param_refs[..], record_from_row)?;
+        rows.collect()
+    }
 }
 
 /// A persisted scan checkpoint for one root.
@@ -249,6 +297,82 @@ fn now_millis() -> i64 {
         .as_millis() as i64
 }
 
+fn record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileRecord> {
+    Ok(FileRecord {
+        path: row.get(0)?,
+        name: row.get(1)?,
+        ext: row.get(2)?,
+        size_bytes: row.get::<_, i64>(3)? as u64,
+        mtime_ns: row.get::<_, i64>(4)?,
+        kind: row.get(5)?,
+        content_indexed: row.get::<_, i64>(6)? != 0,
+        extract_version: row.get::<_, i64>(7)? as u32,
+        status: row.get(8)?,
+        content: row.get(9)?,
+    })
+}
+
+fn parse_size_spec(spec: &str) -> Option<(String, i64)> {
+    let mut chars = spec.chars();
+    let op = match chars.next()? {
+        '>' => ">",
+        '<' => "<",
+        '=' => "=",
+        _ => return None,
+    };
+    let mut digits = String::new();
+    for c in chars.by_ref() {
+        if c.is_ascii_digit() {
+            digits.push(c);
+        } else {
+            break;
+        }
+    }
+    if digits.is_empty() {
+        return None;
+    }
+    let unit: String = chars.collect();
+    let multiplier: i64 = match unit.as_str() {
+        "b" => 1,
+        "kb" => 1024,
+        "mb" => 1024 * 1024,
+        "gb" => 1024 * 1024 * 1024,
+        _ => return None,
+    };
+    let value: i64 = digits.parse().ok()?;
+    Some((op.to_string(), value * multiplier))
+}
+
+fn parse_date_spec(spec: &str) -> Option<(String, i64)> {
+    let mut chars = spec.chars();
+    let op = match chars.next()? {
+        '>' => ">=",
+        '<' => "<",
+        '=' => "=",
+        _ => return None,
+    };
+    let date_part: String = chars.collect();
+    if date_part.len() != 10
+        || date_part.as_bytes().get(4) != Some(&b'-')
+        || date_part.as_bytes().get(7) != Some(&b'-')
+    {
+        return None;
+    }
+    let year: i64 = date_part[0..4].parse().ok()?;
+    let month: i64 = date_part[5..7].parse().ok()?;
+    let day: i64 = date_part[8..10].parse().ok()?;
+    // Days from civil date (Howard Hinnant's algorithm).
+    let y = if month <= 2 { year - 1 } else { year };
+    let m = if month > 2 { month - 3 } else { month + 9 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let doy = (153 * m + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    let ns = days * 86_400_000_000_000;
+    Some((op.to_string(), ns))
+}
+
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version >= SCHEMA_VERSION {
@@ -257,6 +381,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
 
     let tx = conn.unchecked_transaction()?;
     tx.execute_batch(SCHEMA)?;
+    tx.execute_batch(MIGRATION_0002)?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     Ok(())
