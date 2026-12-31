@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.io/config/2",
+  "productName": "Navigate",
+  "version": "0.1.0",
+  "identifier": "com.donelqt.navigate",
+  "build": {
+    "beforeDevCommand": "",
+    "beforeBuildCommand": ""
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Navigate",
+        "width": 800,
+        "height": 600,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'"
+    }
+  }
+}
