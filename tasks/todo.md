@@ -148,14 +148,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Medium
   - Status: Merged (PR #42, #43, #44).
 
-- [ ] Task 15: Implement scoring and deterministic ordering with a pinned ranking corpus
+- [x] Task 15: Implement scoring and deterministic ordering with a pinned ranking corpus
   - Description: Score name, path, and content with fixed weights, prefix bonus, and tie-break by score, mtime desc, path asc.
   - Acceptance: The pinned corpus returns the exact expected order; two identical queries return identical vectors; ordering does not depend on insertion order.
   - Verify: Ranking corpus test with pinned expected order; determinism test running the same query twice; a test that inserts results in a different order and gets the same ranking.
   - Dependencies: Task 14
-  - Files likely touched: `crates/core/src/search.rs`, `crates/core/src/score.rs`, `crates/core/tests/ranking.rs`
+  - Files likely touched: `crates/core/src/score/mod.rs`, `crates/core/src/lib.rs`, `crates/core/tests/ranking.rs`
   - Scope: Large
-  - Status: Not started.
+  - Status: Merged (PR #46, #47, #49).
 
 - [ ] Task 16: Move filters into SQL with indexes on ext, kind, and mtime
   - Description: Apply type, size, and date filters in SQL before or with the candidate query, with supporting indexes.
