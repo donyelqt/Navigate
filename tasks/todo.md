@@ -166,14 +166,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Medium
   - Status: Merged (PR #51, #53, #54, #55, #56).
 
-- [ ] Task 17: Add bounded typo fallback, `elapsed_ms`, and empty-result guidance
+- [x] Task 17: Add bounded typo fallback, `elapsed_ms`, and empty-result guidance
   - Description: Add a bounded Levenshtein fallback only under a candidate threshold, with a bounded scan set; return elapsed time and honest empty guidance.
   - Acceptance: Typo fallback improves recall without unbounded cost; `elapsed_ms` is present and plausible; empty queries return guidance; worst case stays bounded.
   - Verify: Unit tests for fallback cost bound and empty results; a bounded-set test that measures worst-case work and asserts it stays under the cap.
   - Dependencies: Task 16
-  - Files likely touched: `crates/core/src/search.rs`, `crates/core/tests/typo.rs`
+  - Files likely touched: `crates/core/src/typo/mod.rs`, `crates/core/src/lib.rs`, `crates/core/src/store/mod.rs`, `crates/core/src/search/mod.rs`, `crates/core/tests/filters.rs`, `crates/core/tests/typo.rs`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Merged (PR #58, #59, #60, #61, #62).
 
 - [ ] Task 18: Add pagination and a 100k-row perf gate, run in CI twice
   - Description: Implement limit/offset with `has_more`, boundary handling, and a 100k-row p95 gate below 300 ms on the recorded hardware class. The 100k rows match Task 11's corpus scale, not 1M.
