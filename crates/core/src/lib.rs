@@ -10,5 +10,6 @@ pub mod scan;
 pub mod score;
 pub mod search;
 pub mod store;
+pub mod sweep;
 pub mod typo;
 pub mod watch;
