@@ -1,0 +1,13 @@
+[package]
+name = "navigate-desktop"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Tauri shell for the navigate desktop app"
+license = "MIT"
+
+[dependencies]
+tauri = { version = "2" }
+serde = { version = "1", features = ["derive"] }
+
+[workspace]
