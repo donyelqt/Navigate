@@ -8,6 +8,14 @@ Context: 30a is audit-only and freezes current behavior. The audit found high-se
 
 30a is implemented as an audit-only change: redacted logging, error-path characterization tests, cargo-fuzz targets/seeds/corpus replay, and one contained crash fix (checked i64 arithmetic in size/date filter parsing; regression and seeds committed). It does not implement any decision below and does not change fingerprint/content policy, sync/resume/reconcile/sweep semantics, prune/depth, checkpoint schema, migration/open, queue policy, `Store::connection`, organizer index flow, or extraction. The overflow fix chooses no policy: the resulting silent filter skip is tracked as T13 in issue #148. 30b still must resolve the decisions/options below before implementation.
 
+## 30b unit 1: inventory and test matrix (landed 2027-01-02)
+
+Unit 1 is documentation only. It expands the call-site inventory in `docs/decisions/30b.md` and adds `docs/test-matrix.md`, which classifies the existing tests as contract, characterization, or bug-encoding, and lists the T01-T13 gaps. No code, behavior, or test expectation changes. The matrix is the pin for units 2 through 8.
+
+The matrix records 34 characterization tests in `crates/core/tests/error_paths.rs`, 6 leak tests, 3 corpus replay tests, 4 desktop organizer tests, and 1 IPC logging test. Existing suites total 29 scan_store, 7 sweep, 4 reconcile, 9 watch, 8 pagination, 8 typo, 7 filters, 12 query, 7 search_hostile, 12 store_contract, and 7 fingerprint tests. Bug-encoding rows are the metadata purge, suffix stats, zero-limit, typo fallback, root prune, schema acceptance, and related rows. 30b replaces those rows when it implements the policy.
+
+The decisions in ADR 0005 remain open. Unit 1 records the inventory; it does not choose content policy, fingerprint key, IPC shape, or reconcile wiring. The first one-way-door unit waits on the operator's four calls.
+
 ## Decisions for 30b
 
 1. Content policy: decide whether metadata-only upserts preserve staged text/FTS or explicitly purge. Add a content-preserving update mode or an explicit purge; define per-file status, version, reprocess/retry, and caps if extraction lands. Do not leave current producers ambiguous.
