@@ -27,7 +27,7 @@ Status: PASS, recorded 2027-01-01.
 
 ### Machine and build
 
-- Date: 2027-01-01 (run 19:05-19:05 +08; flow timestamps 11:05:39-11:05:51Z).
+- Date: 2027-01-01 (run 19:05:39-19:05:51 +08; flow timestamps 11:05:39-11:05:51Z).
 - CPU: 12th Gen Intel Core i5-12500H, 12 cores / 16 logical processors.
 - OS: Windows 11 Home Single Language, version 10.0.26300 (build 26300).
 - RAM: 24,280 MB.
@@ -38,7 +38,7 @@ Status: PASS, recorded 2027-01-01.
 
 Launched the built desktop with WebView2 remote debugging on `127.0.0.1:9222`, then drove the real Tauri webview with Playwright `connectOverCDP` (`playwright-core`). Indexed a disposable real folder containing 1,503 files, including paths and filenames with spaces. Opened/revealed files and checked OS windows directly: Notepad `MainWindowTitle`, and Explorer selection through `Shell.Application` COM `Document.SelectedItems()`. Desktop screenshots used `capture.ps1`.
 
-Fixture: `C:\Users\Donielr Arys Antonio\AppData\Local\Temp\navigate-flow-demo` with 1,500 files in `bulk/` (`file-0000.txt` through `file-1499.txt`), plus `Quarterly Report.txt`, `notes.md`, and `nested/roadmap.txt`. The flow deletes `notes.md` during the stale-file step; it was restored after the run.
+Fixture: `C:\Users\Donielr Arys Antonio\AppData\Local\Temp\navigate-flow-demo` with 1,500 files in `bulk/` (`file-0000.txt` through `file-1499.txt`), plus `Quarterly Report.txt`, `notes.md`, and `nested/roadmap.txt`. The flow deletes `notes.md` during the stale-file step; it was restored manually after the run.
 
 ### Measured result
 
@@ -48,7 +48,7 @@ Fixture: `C:\Users\Donielr Arys Antonio\AppData\Local\Temp\navigate-flow-demo` w
 | Index fixture | `Indexed 1503 files (0 removed)`; progress `1503/1503 files`; 864 ms; samples `0/0`, `scanning folder`, `indexing 1152/1503`, `1503/1503`; no error |
 | Search `quarterly` | One result: `Quarterly Report.txt` at the expected path |
 | Open result | `Opened Quarterly Report.txt`; Notepad PID 26240, title `Quarterly Report.txt - Notepad` |
-| Search `nested` | One result: `nested/roadmap.txt` at the expected path |
+| Search `nested` | One result: `roadmap.txt` at `nested/roadmap.txt` |
 | Reveal result | `Revealed Quarterly Report.txt`; Explorer window `navigate-flow-demo` selected the target; `selectionConfirmed: true`; foreground activated |
 | Delete `notes.md`, open it | Error `file is no longer available`; `notes.md` still listed before reindex |
 | Reindex after delete | `Indexed 1502 files (1 removed)`; progress `1502/1502 files`; remaining `notes` results: none |
