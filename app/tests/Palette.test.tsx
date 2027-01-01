@@ -439,6 +439,7 @@ describe("Palette", () => {
       ...mockService,
       getSettings: vi.fn().mockResolvedValue({ compact: true, theme: "dark" }),
       getProgress: vi.fn().mockRejectedValue(new Error("progress unavailable")),
+      search: vi.fn().mockRejectedValue(new Error("search unavailable")),
     };
     const { container: view } = await renderPalette(true, service);
     const checkbox = view.querySelector('input[type="checkbox"]');
@@ -478,6 +479,110 @@ describe("Palette", () => {
     });
     await flush();
     expect(resultNames(view).length).toBeGreaterThan(0);
+    expect(view.querySelector('[data-testid="palette-error-load"]')).toBeNull();
+  });
+
+  it("reloads and clears the load error when reopened", async () => {
+    const settingsOutcomes: Array<() => Settings | Promise<Settings>> = [
+      () => {
+        throw new Error("first load failed");
+      },
+      () => ({ compact: true, theme: "dark" }),
+    ];
+    const progressOutcomes: Array<() => ProgressInfo | Promise<ProgressInfo>> = [
+      () => {
+        throw new Error("first load failed");
+      },
+      () => ({ indexed: 0, total: 0, phase: "idle", error: null }),
+    ];
+    const getSettings = vi.fn(async () => {
+      const outcome = settingsOutcomes.shift();
+      if (!outcome) {
+        throw new Error("unexpected settings load");
+      }
+      return outcome();
+    });
+    const getProgress = vi.fn(async () => {
+      const outcome = progressOutcomes.shift();
+      if (!outcome) {
+        throw new Error("unexpected progress load");
+      }
+      return outcome();
+    });
+    const service: OrganizerService = {
+      ...mockService,
+      getSettings,
+      getProgress,
+      search: vi.fn().mockRejectedValue(new Error("search unavailable")),
+    };
+
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const onClose = vi.fn();
+    const render = async (open: boolean) => {
+      await act(async () => {
+        root?.render(
+          <Palette open={open} onClose={onClose} service={service} />,
+        );
+        await Promise.resolve();
+      });
+    };
+
+    await render(false);
+    await render(true);
+    await flush();
+    expect(
+      container.querySelector('[data-testid="palette-error-load"]')
+        ?.textContent,
+    ).toContain("first load failed");
+
+    await render(false);
+    await render(true);
+    await flush();
+
+    const checkbox = container.querySelector('input[type="checkbox"]');
+    const select = container.querySelector("select");
+    if (
+      !(checkbox instanceof HTMLInputElement) ||
+      !(select instanceof HTMLSelectElement)
+    ) {
+      throw new Error("settings controls missing");
+    }
+    expect(checkbox.checked).toBe(true);
+    expect(select.value).toBe("dark");
+    expect(container.querySelector('[data-testid="palette-error-load"]')).toBeNull();
+  });
+
+  it("ignores a late load failure after a successful search", async () => {
+    let rejectSettings: (error: Error) => void = () => {};
+    let rejectProgress: (error: Error) => void = () => {};
+    const getSettings = vi.fn(
+      () =>
+        new Promise<Settings>((_resolve, reject) => {
+          rejectSettings = reject;
+        }),
+    );
+    const getProgress = vi.fn(
+      () =>
+        new Promise<ProgressInfo>((_resolve, reject) => {
+          rejectProgress = reject;
+        }),
+    );
+    const initialRows = await mockService.search("", "all");
+    const search = vi.fn().mockResolvedValue(initialRows);
+    const service: OrganizerService = {
+      ...mockService,
+      getSettings,
+      getProgress,
+      search,
+    };
+    const { container: view } = await renderPalette(true, service);
+    expect(resultNames(view).length).toBeGreaterThan(0);
+
+    rejectSettings(new Error("late settings failed"));
+    rejectProgress(new Error("late progress failed"));
+    await flush();
     expect(view.querySelector('[data-testid="palette-error-load"]')).toBeNull();
   });
 

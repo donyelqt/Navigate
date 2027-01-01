@@ -85,6 +85,7 @@ export function Palette({ open, onClose, service }: PaletteProps) {
   const mountedRef = useRef(true);
   const settingsRequestRef = useRef(0);
   const loadGenerationRef = useRef(0);
+  const searchSuccessCountRef = useRef(0);
   const pollRef = useRef<number | null>(null);
   const pollGenerationRef = useRef(0);
 
@@ -110,6 +111,7 @@ export function Palette({ open, onClose, service }: PaletteProps) {
     }
     let cancelled = false;
     const generation = loadGenerationRef.current;
+    const searchSuccessAtStart = searchSuccessCountRef.current;
     async function load() {
       const [settingsResult, progressResult] = await Promise.allSettled([
         service.getSettings(),
@@ -132,8 +134,16 @@ export function Palette({ open, onClose, service }: PaletteProps) {
       if (progressResult.status === "rejected") {
         failures.push(errorMessage(progressResult.reason));
       }
+      const searchSucceededAfterLoad =
+        searchSuccessCountRef.current !== searchSuccessAtStart;
       setErrors((current) =>
-        setOperationError(current, "load", failures.join("; ") || null),
+        setOperationError(
+          current,
+          "load",
+          failures.length > 0 && !searchSucceededAfterLoad
+            ? failures.join("; ")
+            : null,
+        ),
       );
     }
     void load();
@@ -152,6 +162,7 @@ export function Palette({ open, onClose, service }: PaletteProps) {
       try {
         const rows = await service.search(query, kind);
         if (!cancelled) {
+          searchSuccessCountRef.current += 1;
           setItems(rows);
           setErrors((current) => setOperationError(current, "search", null));
           setErrors(clearLoad);
