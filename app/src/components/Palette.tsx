@@ -16,12 +16,34 @@ interface PaletteProps {
 }
 
 const KIND_FILTERS: KindFilter[] = ["all", "file", "folder"];
+type ErrorOperation = "load" | "search" | "index" | "settings" | "action";
+type OperationErrors = Partial<Record<ErrorOperation, string>>;
+
 const IDLE_PROGRESS: ProgressInfo = {
   indexed: 0,
   total: 0,
   phase: "idle",
   error: null,
 };
+
+function setOperationError(
+  current: OperationErrors,
+  operation: ErrorOperation,
+  message: string | null,
+): OperationErrors {
+  if (message === null) {
+    if (!(operation in current)) {
+      return current;
+    }
+    const next = { ...current };
+    delete next[operation];
+    return next;
+  }
+  if (current[operation] === message) {
+    return current;
+  }
+  return { ...current, [operation]: message };
+}
 
 function errorMessage(error: unknown): string {
   if (typeof error === "string") {
@@ -52,14 +74,19 @@ export function Palette({ open, onClose, service }: PaletteProps) {
   const [progress, setProgress] = useState<ProgressInfo>(IDLE_PROGRESS);
   const [root, setRoot] = useState("");
   const [indexing, setIndexing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<OperationErrors>({});
   const [status, setStatus] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(true);
   const settingsRequestRef = useRef(0);
+  const loadGenerationRef = useRef(0);
   const pollRef = useRef<number | null>(null);
   const pollGenerationRef = useRef(0);
+
+  function noteInteraction() {
+    loadGenerationRef.current += 1;
+  }
 
   useEffect(() => {
     mountedRef.current = true;
@@ -75,21 +102,24 @@ export function Palette({ open, onClose, service }: PaletteProps) {
 
   useEffect(() => {
     let cancelled = false;
+    const generation = loadGenerationRef.current;
     async function load() {
       try {
         const [settings, currentProgress] = await Promise.all([
           service.getSettings(),
           service.getProgress(),
         ]);
-        if (!cancelled) {
+        if (!cancelled && generation === loadGenerationRef.current) {
           setCompact(settings.compact);
           setTheme(settings.theme);
           setProgress(currentProgress);
-          setError(null);
+          setErrors((current) => setOperationError(current, "load", null));
         }
       } catch (err) {
-        if (!cancelled) {
-          setError(errorMessage(err));
+        if (!cancelled && generation === loadGenerationRef.current) {
+          setErrors((current) =>
+            setOperationError(current, "load", errorMessage(err)),
+          );
         }
       }
     }
@@ -105,16 +135,19 @@ export function Palette({ open, onClose, service }: PaletteProps) {
     }
     let cancelled = false;
     async function runSearch() {
+      setErrors((current) => setOperationError(current, "search", null));
       try {
         const rows = await service.search(query, kind);
         if (!cancelled) {
           setItems(rows);
-          setError(null);
+          setErrors((current) => setOperationError(current, "search", null));
         }
       } catch (err) {
         if (!cancelled) {
           setItems([]);
-          setError(errorMessage(err));
+          setErrors((current) =>
+            setOperationError(current, "search", errorMessage(err)),
+          );
         }
       }
     }
@@ -159,16 +192,20 @@ export function Palette({ open, onClose, service }: PaletteProps) {
   async function updateSettings(patch: Partial<Settings>) {
     const requestId = settingsRequestRef.current + 1;
     settingsRequestRef.current = requestId;
-    setError(null);
+    noteInteraction();
+    setErrors((current) => setOperationError(current, "settings", null));
     try {
       const saved = await service.updateSettings(patch);
       if (requestId === settingsRequestRef.current) {
         setCompact(saved.compact);
         setTheme(saved.theme);
+        setErrors((current) => setOperationError(current, "settings", null));
       }
     } catch (err) {
       if (requestId === settingsRequestRef.current) {
-        setError(errorMessage(err));
+        setErrors((current) =>
+          setOperationError(current, "settings", errorMessage(err)),
+        );
       }
     }
   }
@@ -179,7 +216,8 @@ export function Palette({ open, onClose, service }: PaletteProps) {
     }
     stopPolling();
     const generation = pollGenerationRef.current;
-    setError(null);
+    noteInteraction();
+    setErrors((current) => setOperationError(current, "index", null));
     setStatus(null);
     setIndexing(true);
     setProgress({ indexed: 0, total: 0, phase: "scanning", error: null });
@@ -191,7 +229,7 @@ export function Palette({ open, onClose, service }: PaletteProps) {
           if (mountedRef.current && generation === pollGenerationRef.current) {
             if (pollError !== null) {
               pollError = null;
-              setError(null);
+              setErrors((current) => setOperationError(current, "index", null));
             }
             setProgress(current);
           }
@@ -199,7 +237,9 @@ export function Palette({ open, onClose, service }: PaletteProps) {
         .catch((err) => {
           if (mountedRef.current && generation === pollGenerationRef.current) {
             pollError = errorMessage(err);
-            setError(pollError);
+            setErrors((current) =>
+              setOperationError(current, "index", pollError),
+            );
           }
         });
     }, 150);
@@ -217,7 +257,9 @@ export function Palette({ open, onClose, service }: PaletteProps) {
         if (finalProgress) {
           setProgress(finalProgress);
         }
-        setError(pollError);
+        setErrors((current) =>
+          setOperationError(current, "index", pollError),
+        );
         setStatus(
           `Indexed ${summary.entries} files (${summary.removals} removed)`,
         );
@@ -232,7 +274,9 @@ export function Palette({ open, onClose, service }: PaletteProps) {
         // The original indexing error is the useful message.
       }
       if (mountedRef.current) {
-        setError(errorMessage(err));
+        setErrors((current) =>
+          setOperationError(current, "index", errorMessage(err)),
+        );
         if (fallbackProgress) {
           setProgress(fallbackProgress);
         }
@@ -246,24 +290,30 @@ export function Palette({ open, onClose, service }: PaletteProps) {
   }
 
   async function handleOpen(item: IndexedFile) {
-    setError(null);
+    setErrors((current) => setOperationError(current, "action", null));
     setStatus(null);
     try {
       await service.openFile(item.path);
       setStatus(`Opened ${item.name}`);
+      setErrors((current) => setOperationError(current, "action", null));
     } catch (err) {
-      setError(errorMessage(err));
+      setErrors((current) =>
+        setOperationError(current, "action", errorMessage(err)),
+      );
     }
   }
 
   async function handleReveal(item: IndexedFile) {
-    setError(null);
+    setErrors((current) => setOperationError(current, "action", null));
     setStatus(null);
     try {
       await service.revealFile(item.path);
       setStatus(`Revealed ${item.name}`);
+      setErrors((current) => setOperationError(current, "action", null));
     } catch (err) {
-      setError(errorMessage(err));
+      setErrors((current) =>
+        setOperationError(current, "action", errorMessage(err)),
+      );
     }
   }
 
@@ -345,9 +395,15 @@ export function Palette({ open, onClose, service }: PaletteProps) {
           </div>
         ) : null}
         {status ? <div data-testid="palette-status">{status}</div> : null}
-        {error ? (
+        {Object.keys(errors).length > 0 ? (
           <div role="alert" data-testid="palette-error">
-            {error}
+            {Object.entries(errors).map(([operation, message]) =>
+              message ? (
+                <div key={operation} data-testid={`palette-error-${operation}`}>
+                  {message}
+                </div>
+              ) : null,
+            )}
           </div>
         ) : null}
         <ResultList

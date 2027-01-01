@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Palette } from "../src/components/Palette";
 import { mockService } from "../src/services/mock";
 import type {
+  IndexSummary,
   KindFilter,
   OrganizerService,
   ProgressInfo,
+  Settings,
 } from "../src/services/organizerService";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -66,6 +68,21 @@ async function setInputValue(input: HTMLInputElement, value: string) {
   act(() => {
     setter.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await flush();
+}
+
+async function setSelectValue(select: HTMLSelectElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    window.HTMLSelectElement.prototype,
+    "value",
+  )?.set;
+  if (!setter) {
+    throw new Error("value setter missing");
+  }
+  act(() => {
+    setter.call(select, value);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await flush();
 }
@@ -317,5 +334,124 @@ describe("Palette", () => {
       view.querySelector('[data-testid="palette-error"]')?.textContent,
     ).toContain("could not save settings");
     expect(checkbox.checked).toBe(false);
+  });
+
+  it("keeps a settings error when a later search succeeds", async () => {
+    const updateSettings = vi
+      .fn()
+      .mockRejectedValue(new Error("could not save settings"));
+    const service: OrganizerService = { ...mockService, updateSettings };
+    const { container: view } = await renderPalette(true, service);
+    const checkbox = view.querySelector('input[type="checkbox"]');
+    if (!(checkbox instanceof HTMLInputElement)) {
+      throw new Error("compact checkbox missing");
+    }
+    act(() => {
+      checkbox.click();
+    });
+    await flush();
+    expect(
+      view.querySelector('[data-testid="palette-error-settings"]')?.textContent,
+    ).toContain("could not save settings");
+    expect(checkbox.checked).toBe(false);
+
+    const input = view.querySelector('[data-testid="palette-search"]');
+    if (!(input instanceof HTMLInputElement)) {
+      throw new Error("search input missing");
+    }
+    await setInputValue(input, "file12");
+    expect(resultNames(view)).toEqual(["file12.txt"]);
+    expect(
+      view.querySelector('[data-testid="palette-error-settings"]')?.textContent,
+    ).toContain("could not save settings");
+  });
+
+  it("ignores a stale settings response when a newer save wins", async () => {
+    let resolveFirst: (value: Settings) => void = () => {};
+    const updateSettings = vi
+      .fn()
+      .mockImplementationOnce(
+        () => new Promise<Settings>((resolve) => {
+          resolveFirst = resolve;
+        }),
+      )
+      .mockImplementationOnce(() =>
+        Promise.resolve({ compact: false, theme: "dark" }),
+      );
+    const service: OrganizerService = { ...mockService, updateSettings };
+    const { container: view } = await renderPalette(true, service);
+    const checkbox = view.querySelector('input[type="checkbox"]');
+    const select = view.querySelector("select");
+    if (!(checkbox instanceof HTMLInputElement) || !(select instanceof HTMLSelectElement)) {
+      throw new Error("settings controls missing");
+    }
+
+    act(() => {
+      checkbox.click();
+    });
+    await flush();
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    await setSelectValue(select, "dark");
+    expect(updateSettings).toHaveBeenCalledTimes(2);
+    expect(checkbox.checked).toBe(false);
+    expect(select.value).toBe("dark");
+
+    resolveFirst({ compact: true, theme: "light" });
+    await flush();
+    expect(checkbox.checked).toBe(false);
+    expect(select.value).toBe("dark");
+  });
+
+  it("keeps the index status when final progress fails", async () => {
+    let progressCalls = 0;
+    const getProgress = vi.fn(async () => {
+      progressCalls += 1;
+      if (progressCalls === 1) {
+        return { indexed: 12, total: 50, phase: "idle", error: null };
+      }
+      throw new Error("progress unavailable");
+    });
+    const indexFolder = vi.fn().mockResolvedValue({ entries: 5, removals: 0 });
+    const service: OrganizerService = { ...mockService, getProgress, indexFolder };
+    const { container: view } = await renderPalette(true, service);
+    const rootInput = view.querySelector('[data-testid="palette-root"]');
+    if (!(rootInput instanceof HTMLInputElement)) {
+      throw new Error("root input missing");
+    }
+    await setInputValue(rootInput, "C:\\data\\library");
+    await clickButton(findButton(view, "palette-index"));
+
+    expect(view.textContent).toContain("Indexed 5 files (0 removed)");
+    expect(
+      view.querySelector('[data-testid="palette-error-index"]')?.textContent,
+    ).toContain("progress unavailable");
+  });
+
+  it("clears the progress poll when unmounted mid-index", async () => {
+    let resolveIndex: (value: IndexSummary) => void = () => {};
+    const indexFolder = vi.fn(
+      () =>
+        new Promise<IndexSummary>((resolve) => {
+          resolveIndex = resolve;
+        }),
+    );
+    const service: OrganizerService = { ...mockService, indexFolder };
+    const { container: view } = await renderPalette(true, service);
+
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        findButton(view, "palette-index").click();
+        await Promise.resolve();
+      });
+      expect(indexFolder).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+      cleanup();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+    resolveIndex({ entries: 1, removals: 0 });
   });
 });

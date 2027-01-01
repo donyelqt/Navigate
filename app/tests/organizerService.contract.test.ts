@@ -90,6 +90,11 @@ describe("OrganizerService contract", () => {
     const tauri: OrganizerService = createTauriOrganizerService(fake.invoke);
     const mock: OrganizerService = mockService;
 
+    const mockFiles = await mock.list();
+    expect(mockFiles).toHaveLength(50);
+    expect(mockFiles.every((file) => file.kind === "file")).toBe(true);
+    expect(await mock.search("", "folder")).toEqual([]);
+
     expect(await tauri.search("file1", "file")).toEqual(
       await mock.search("file1", "file"),
     );
