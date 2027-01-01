@@ -17,16 +17,12 @@ import type {
 
 const TOTAL = 50;
 
-const FILES: IndexedFile[] = [
-  ...Array.from({ length: 48 }, (_, i) => ({
-    id: i + 1,
-    path: `dir/file${i + 1}.txt`,
-    name: `file${i + 1}.txt`,
-    kind: "file" as const,
-  })),
-  { id: 49, path: "docs", name: "docs", kind: "folder" as const },
-  { id: 50, path: "assets", name: "assets", kind: "folder" as const },
-];
+const FILES: IndexedFile[] = Array.from({ length: TOTAL }, (_, i) => ({
+  id: i + 1,
+  path: `dir/file${i + 1}.txt`,
+  name: `file${i + 1}.txt`,
+  kind: "file" as const,
+}));
 
 let settings: Settings = { compact: false, theme: "light" };
 

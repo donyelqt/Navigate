@@ -56,6 +56,22 @@ export function Palette({ open, onClose, service }: PaletteProps) {
   const [status, setStatus] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  const settingsRequestRef = useRef(0);
+  const pollRef = useRef<number | null>(null);
+  const pollGenerationRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (pollRef.current !== null) {
+        window.clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
+      pollGenerationRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,6 +85,7 @@ export function Palette({ open, onClose, service }: PaletteProps) {
           setCompact(settings.compact);
           setTheme(settings.theme);
           setProgress(currentProgress);
+          setError(null);
         }
       } catch (err) {
         if (!cancelled) {
@@ -92,9 +109,11 @@ export function Palette({ open, onClose, service }: PaletteProps) {
         const rows = await service.search(query, kind);
         if (!cancelled) {
           setItems(rows);
+          setError(null);
         }
       } catch (err) {
         if (!cancelled) {
+          setItems([]);
           setError(errorMessage(err));
         }
       }
@@ -129,14 +148,28 @@ export function Palette({ open, onClose, service }: PaletteProps) {
     return null;
   }
 
+  function stopPolling() {
+    if (pollRef.current !== null) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+    pollGenerationRef.current += 1;
+  }
+
   async function updateSettings(patch: Partial<Settings>) {
+    const requestId = settingsRequestRef.current + 1;
+    settingsRequestRef.current = requestId;
     setError(null);
     try {
       const saved = await service.updateSettings(patch);
-      setCompact(saved.compact);
-      setTheme(saved.theme);
+      if (requestId === settingsRequestRef.current) {
+        setCompact(saved.compact);
+        setTheme(saved.theme);
+      }
     } catch (err) {
-      setError(errorMessage(err));
+      if (requestId === settingsRequestRef.current) {
+        setError(errorMessage(err));
+      }
     }
   }
 
@@ -144,39 +177,77 @@ export function Palette({ open, onClose, service }: PaletteProps) {
     if (indexing) {
       return;
     }
+    stopPolling();
+    const generation = pollGenerationRef.current;
     setError(null);
     setStatus(null);
     setIndexing(true);
     setProgress({ indexed: 0, total: 0, phase: "scanning", error: null });
-    const poll = window.setInterval(() => {
+    let pollError: string | null = null;
+    pollRef.current = window.setInterval(() => {
       void service
         .getProgress()
-        .then((current) => setProgress(current))
-        .catch(() => undefined);
+        .then((current) => {
+          if (mountedRef.current && generation === pollGenerationRef.current) {
+            if (pollError !== null) {
+              pollError = null;
+              setError(null);
+            }
+            setProgress(current);
+          }
+        })
+        .catch((err) => {
+          if (mountedRef.current && generation === pollGenerationRef.current) {
+            pollError = errorMessage(err);
+            setError(pollError);
+          }
+        });
     }, 150);
     try {
       const summary = await service.indexFolder(root);
-      const finalProgress = await service.getProgress();
-      setProgress(finalProgress);
-      setStatus(
-        `Indexed ${summary.entries} files (${summary.removals} removed)`,
-      );
-      setReloadToken((token) => token + 1);
-    } catch (err) {
-      setError(errorMessage(err));
+      let finalProgress: ProgressInfo | null = null;
       try {
-        setProgress(await service.getProgress());
+        finalProgress = await service.getProgress();
+        pollError = null;
+      } catch (err) {
+        pollError = errorMessage(err);
+      }
+      stopPolling();
+      if (mountedRef.current) {
+        if (finalProgress) {
+          setProgress(finalProgress);
+        }
+        setError(pollError);
+        setStatus(
+          `Indexed ${summary.entries} files (${summary.removals} removed)`,
+        );
+        setReloadToken((token) => token + 1);
+      }
+    } catch (err) {
+      stopPolling();
+      let fallbackProgress: ProgressInfo | null = null;
+      try {
+        fallbackProgress = await service.getProgress();
       } catch {
         // The original indexing error is the useful message.
       }
+      if (mountedRef.current) {
+        setError(errorMessage(err));
+        if (fallbackProgress) {
+          setProgress(fallbackProgress);
+        }
+      }
     } finally {
-      window.clearInterval(poll);
-      setIndexing(false);
+      stopPolling();
+      if (mountedRef.current) {
+        setIndexing(false);
+      }
     }
   }
 
   async function handleOpen(item: IndexedFile) {
     setError(null);
+    setStatus(null);
     try {
       await service.openFile(item.path);
       setStatus(`Opened ${item.name}`);
@@ -187,6 +258,7 @@ export function Palette({ open, onClose, service }: PaletteProps) {
 
   async function handleReveal(item: IndexedFile) {
     setError(null);
+    setStatus(null);
     try {
       await service.revealFile(item.path);
       setStatus(`Revealed ${item.name}`);
@@ -229,7 +301,6 @@ export function Palette({ open, onClose, service }: PaletteProps) {
             checked={compact}
             onChange={(e) => {
               const checked = e.target.checked;
-              setCompact(checked);
               void updateSettings({ compact: checked });
             }}
           />
@@ -243,7 +314,6 @@ export function Palette({ open, onClose, service }: PaletteProps) {
               if (next !== "light" && next !== "dark") {
                 return;
               }
-              setTheme(next);
               void updateSettings({ theme: next });
             }}
           >

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Palette } from "../src/components/Palette";
 import { mockService } from "../src/services/mock";
 import type {
+  KindFilter,
   OrganizerService,
   ProgressInfo,
 } from "../src/services/organizerService";
@@ -119,8 +120,8 @@ describe("Palette", () => {
     const input = view.querySelector(
       '[data-testid="palette-search"]',
     ) as HTMLInputElement;
-    await setInputValue(input, "docs");
-    expect(resultNames(view)).toEqual(["docs"]);
+    await setInputValue(input, "file12");
+    expect(resultNames(view)).toEqual(["file12.txt"]);
   });
 
   it("filters results by kind", async () => {
@@ -134,7 +135,15 @@ describe("Palette", () => {
       throw new Error("folder filter button missing");
     }
     await clickButton(folderButton);
-    expect(resultNames(view)).toEqual(["docs", "assets"]);
+    expect(resultNames(view)).toEqual([]);
+    const fileButton = Array.from(
+      view.querySelectorAll('[data-testid="palette-filters"] button') ?? [],
+    ).find((b) => b.textContent === "file");
+    if (!(fileButton instanceof HTMLButtonElement)) {
+      throw new Error("file filter button missing");
+    }
+    await clickButton(fileButton);
+    expect(resultNames(view).length).toBe(6);
   });
 
   it("focuses the search input when opened", async () => {
@@ -174,8 +183,10 @@ describe("Palette", () => {
 
   it("indexes a folder and refreshes the results", async () => {
     const indexFolder = vi.fn(mockService.indexFolder);
-    const service: OrganizerService = { ...mockService, indexFolder };
+    const search = vi.fn(mockService.search);
+    const service: OrganizerService = { ...mockService, indexFolder, search };
     const { container: view } = await renderPalette(true, service);
+    const callsBeforeIndex = search.mock.calls.length;
     const rootInput = view.querySelector('[data-testid="palette-root"]');
     if (!(rootInput instanceof HTMLInputElement)) {
       throw new Error("root input missing");
@@ -186,6 +197,8 @@ describe("Palette", () => {
     expect(view.textContent).toContain(
       "Indexed 50 files (0 removed)",
     );
+    expect(search.mock.calls.length).toBeGreaterThan(callsBeforeIndex);
+    expect(search).toHaveBeenLastCalledWith("", "all");
   });
 
   it("shows honest index errors and progress phases", async () => {
@@ -258,5 +271,51 @@ describe("Palette", () => {
     await clickButton(revealButton);
     expect(revealFile).toHaveBeenCalledWith("dir/file1.txt");
     expect(view.textContent).toContain("Revealed file1.txt");
+  });
+
+  it("clears a failed search, shows no stale results, and recovers on the next search", async () => {
+    const search = vi.fn(
+      async (query: string, kind: KindFilter = "all") => {
+        if (query === "broken") {
+          throw new Error("search failed");
+        }
+        return mockService.search(query, kind);
+      },
+    );
+    const service: OrganizerService = { ...mockService, search };
+    const { container: view } = await renderPalette(true, service);
+    const input = view.querySelector('[data-testid="palette-search"]');
+    if (!(input instanceof HTMLInputElement)) {
+      throw new Error("search input missing");
+    }
+    await setInputValue(input, "broken");
+    expect(
+      view.querySelector('[data-testid="palette-error"]')?.textContent,
+    ).toContain("search failed");
+    expect(resultNames(view)).toEqual([]);
+    await setInputValue(input, "file12");
+    expect(view.querySelector('[data-testid="palette-error"]')).toBeNull();
+    expect(resultNames(view)).toEqual(["file12.txt"]);
+  });
+
+  it("keeps settings unchanged and shows an error when saving fails", async () => {
+    const updateSettings = vi
+      .fn()
+      .mockRejectedValue(new Error("could not save settings"));
+    const service: OrganizerService = { ...mockService, updateSettings };
+    const { container: view } = await renderPalette(true, service);
+    const checkbox = view.querySelector('input[type="checkbox"]');
+    if (!(checkbox instanceof HTMLInputElement)) {
+      throw new Error("compact checkbox missing");
+    }
+    act(() => {
+      checkbox.click();
+    });
+    await flush();
+    expect(updateSettings).toHaveBeenCalledWith({ compact: true });
+    expect(
+      view.querySelector('[data-testid="palette-error"]')?.textContent,
+    ).toContain("could not save settings");
+    expect(checkbox.checked).toBe(false);
   });
 });
