@@ -61,3 +61,22 @@ pub fn configure() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn echo_command_uppercases_input() {
+        let response = echo("hello".to_string()).await;
+        assert!(response.ok);
+        assert_eq!(response.result.as_deref(), Some("HELLO"));
+    }
+
+    #[tokio::test]
+    async fn echo_command_rejects_empty_input() {
+        let response = echo(String::new()).await;
+        assert!(!response.ok);
+        assert!(response.error.is_some());
+    }
+}
