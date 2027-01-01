@@ -31,14 +31,14 @@ Status: PASS, recorded 2027-01-01.
 - CPU: 12th Gen Intel Core i5-12500H, 12 cores / 16 logical processors.
 - OS: Windows 11 Home Single Language, version 10.0.26300 (build 26300).
 - RAM: 24,280 MB.
-- Runtime: Node v23.11.0, pnpm 9.5.0-beta.1.
+- Tooling: Node v23.11.0, pnpm 9.5.0-beta.1.
 - Build: main `0d59d68` (PR #143 squash merge); `target/debug/navigate-desktop.exe`; `app/dist` rebuilt; app data directory clean before the run.
 
 ### Method
 
 Launched the built desktop with WebView2 remote debugging on `127.0.0.1:9222`, then drove the real Tauri webview with Playwright `connectOverCDP` (`playwright-core`). Indexed a disposable real folder containing 1,503 files, including paths and filenames with spaces. Opened/revealed files and checked OS windows directly: Notepad `MainWindowTitle`, and Explorer selection through `Shell.Application` COM `Document.SelectedItems()`. Desktop screenshots used `capture.ps1`.
 
-Fixture: `C:\Users\Donielr Arys Antonio\AppData\Local\Temp\navigate-flow-demo` with 1,500 files in `bulk/` (`file-0000.txt` through `file-1499.txt`), plus `Quarterly Report.txt`, `notes.md`, and `nested/roadmap.txt`.
+Fixture: `C:\Users\Donielr Arys Antonio\AppData\Local\Temp\navigate-flow-demo` with 1,500 files in `bulk/` (`file-0000.txt` through `file-1499.txt`), plus `Quarterly Report.txt`, `notes.md`, and `nested/roadmap.txt`. The flow deletes `notes.md` during the stale-file step; it was restored after the run.
 
 ### Measured result
 
@@ -54,7 +54,7 @@ Fixture: `C:\Users\Donielr Arys Antonio\AppData\Local\Temp\navigate-flow-demo` w
 | Reindex after delete | `Indexed 1502 files (1 removed)`; progress `1502/1502 files`; remaining `notes` results: none |
 | Console / page errors | None (`console: []`, `pageErrors: []`) |
 
-The virtualized list showed its first six rows after indexing; searches were asserted by result name and full path, not by scrolling the whole list. Indexed a real folder, not a whole drive; Task 28 accepts a folder or drive. The 864 ms index time is for 1,503 tiny fixture files and is a flow observation, not a throughput benchmark; the Task 18 perf gate remains separate.
+The result list showed its first six rows (a fixed slice) after indexing; searches were asserted by result name and full path, not by scrolling the whole list. Indexed a real folder, not a whole drive; Task 28 accepts a folder or drive. The 864 ms index time is for 1,503 tiny fixture files and is a flow observation, not a throughput benchmark; the Task 18 perf gate remains separate.
 
 ### Evidence
 
