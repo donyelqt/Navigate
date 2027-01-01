@@ -9,7 +9,7 @@ ART="$ROOT/fuzz/artifacts"
 mkdir -p "$ART/corpus"
 for target in query_parse fingerprint search; do
     mkdir -p "$ART/$target" "$ART/corpus/$target"
-    cp "$ROOT/fuzz/corpus/$target/." "$ART/corpus/$target/"
+    cp -r "$ROOT/fuzz/corpus/$target/." "$ART/corpus/$target/"
 done
 
 START=$(date +%s)
