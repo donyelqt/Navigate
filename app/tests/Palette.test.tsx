@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Palette } from "../src/components/Palette";
 import { mockService } from "../src/services/mock";
 import type {
+  IndexedFile,
   IndexSummary,
   KindFilter,
   OrganizerService,
@@ -431,6 +432,53 @@ describe("Palette", () => {
     expect(
       view.querySelector('[data-testid="palette-error-index"]')?.textContent,
     ).toContain("progress unavailable");
+  });
+
+  it("applies settings when progress load fails", async () => {
+    const service: OrganizerService = {
+      ...mockService,
+      getSettings: vi.fn().mockResolvedValue({ compact: true, theme: "dark" }),
+      getProgress: vi.fn().mockRejectedValue(new Error("progress unavailable")),
+    };
+    const { container: view } = await renderPalette(true, service);
+    const checkbox = view.querySelector('input[type="checkbox"]');
+    const select = view.querySelector("select");
+    if (!(checkbox instanceof HTMLInputElement) || !(select instanceof HTMLSelectElement)) {
+      throw new Error("settings controls missing");
+    }
+    expect(checkbox.checked).toBe(true);
+    expect(select.value).toBe("dark");
+    expect(
+      view.querySelector('[data-testid="palette-error-load"]')?.textContent,
+    ).toContain("progress unavailable");
+  });
+
+  it("clears a load error after a successful search", async () => {
+    let resolveSearch: (rows: IndexedFile[]) => void = () => {};
+    const search = vi.fn(
+      () =>
+        new Promise<IndexedFile[]>((resolve) => {
+          resolveSearch = resolve;
+        }),
+    );
+    const service: OrganizerService = {
+      ...mockService,
+      getSettings: vi.fn().mockResolvedValue({ compact: false, theme: "light" }),
+      getProgress: vi.fn().mockRejectedValue(new Error("progress unavailable")),
+      search,
+    };
+    const { container: view } = await renderPalette(true, service);
+    expect(
+      view.querySelector('[data-testid="palette-error-load"]')?.textContent,
+    ).toContain("progress unavailable");
+
+    await act(async () => {
+      resolveSearch(await mockService.search("", "all"));
+      await Promise.resolve();
+    });
+    await flush();
+    expect(resultNames(view).length).toBeGreaterThan(0);
+    expect(view.querySelector('[data-testid="palette-error-load"]')).toBeNull();
   });
 
   it("ignores a stale settings load after a newer save", async () => {

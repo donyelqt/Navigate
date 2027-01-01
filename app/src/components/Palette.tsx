@@ -55,6 +55,10 @@ function errorMessage(error: unknown): string {
   return "unexpected error";
 }
 
+function clearLoad(current: OperationErrors): OperationErrors {
+  return setOperationError(current, "load", null);
+}
+
 function progressLabel(progress: ProgressInfo): string {
   if (progress.phase === "scanning") {
     return "Index progress: scanning folder";
@@ -101,33 +105,42 @@ export function Palette({ open, onClose, service }: PaletteProps) {
   }, []);
 
   useEffect(() => {
+    if (!open) {
+      return;
+    }
     let cancelled = false;
     const generation = loadGenerationRef.current;
     async function load() {
-      try {
-        const [settings, currentProgress] = await Promise.all([
-          service.getSettings(),
-          service.getProgress(),
-        ]);
-        if (!cancelled && generation === loadGenerationRef.current) {
-          setCompact(settings.compact);
-          setTheme(settings.theme);
-          setProgress(currentProgress);
-          setErrors((current) => setOperationError(current, "load", null));
-        }
-      } catch (err) {
-        if (!cancelled && generation === loadGenerationRef.current) {
-          setErrors((current) =>
-            setOperationError(current, "load", errorMessage(err)),
-          );
-        }
+      const [settingsResult, progressResult] = await Promise.allSettled([
+        service.getSettings(),
+        service.getProgress(),
+      ]);
+      if (cancelled || generation !== loadGenerationRef.current) {
+        return;
       }
+      if (settingsResult.status === "fulfilled") {
+        setCompact(settingsResult.value.compact);
+        setTheme(settingsResult.value.theme);
+      }
+      if (progressResult.status === "fulfilled") {
+        setProgress(progressResult.value);
+      }
+      const failures: string[] = [];
+      if (settingsResult.status === "rejected") {
+        failures.push(errorMessage(settingsResult.reason));
+      }
+      if (progressResult.status === "rejected") {
+        failures.push(errorMessage(progressResult.reason));
+      }
+      setErrors((current) =>
+        setOperationError(current, "load", failures.join("; ") || null),
+      );
     }
     void load();
     return () => {
       cancelled = true;
     };
-  }, [service]);
+  }, [open, service]);
 
   useEffect(() => {
     if (!open) {
@@ -141,6 +154,7 @@ export function Palette({ open, onClose, service }: PaletteProps) {
         if (!cancelled) {
           setItems(rows);
           setErrors((current) => setOperationError(current, "search", null));
+          setErrors(clearLoad);
         }
       } catch (err) {
         if (!cancelled) {
@@ -200,6 +214,7 @@ export function Palette({ open, onClose, service }: PaletteProps) {
         setCompact(saved.compact);
         setTheme(saved.theme);
         setErrors((current) => setOperationError(current, "settings", null));
+        setErrors(clearLoad);
       }
     } catch (err) {
       if (requestId === settingsRequestRef.current) {
@@ -270,6 +285,7 @@ export function Palette({ open, onClose, service }: PaletteProps) {
         setStatus(
           `Indexed ${summary.entries} files (${summary.removals} removed)`,
         );
+        setErrors(clearLoad);
         setReloadToken((token) => token + 1);
       }
     } catch (err) {
@@ -303,6 +319,7 @@ export function Palette({ open, onClose, service }: PaletteProps) {
       await service.openFile(item.path);
       setStatus(`Opened ${item.name}`);
       setErrors((current) => setOperationError(current, "action", null));
+      setErrors(clearLoad);
     } catch (err) {
       setErrors((current) =>
         setOperationError(current, "action", errorMessage(err)),
@@ -317,6 +334,7 @@ export function Palette({ open, onClose, service }: PaletteProps) {
       await service.revealFile(item.path);
       setStatus(`Revealed ${item.name}`);
       setErrors((current) => setOperationError(current, "action", null));
+      setErrors(clearLoad);
     } catch (err) {
       setErrors((current) =>
         setOperationError(current, "action", errorMessage(err)),
