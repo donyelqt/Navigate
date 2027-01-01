@@ -1,4 +1,4 @@
-// Mock service stand-in; Task 27 adds the real contract test.
+// Mock-only UI test; real adapter parity is covered by the service contract test.
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ResultList } from "../src/components/ResultList";
