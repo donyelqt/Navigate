@@ -262,7 +262,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Dependencies: Tasks 25 and 27
   - Files likely touched: `app/src/...`, `app/src/components/...`
   - Scope: Large
-  - Status: Merged (PR #114, #115, #116, #117, #118, #119, #120, #121, #122).
+  - Status: Merged (PR #114, #115, #116, #117, #118, #119, #120, #121, #122, #123).
 
 - [ ] Task 27: Add the service interface and the mock/real contract test
   - Description: Define `OrganizerService` with mock and Tauri adapters; add a contract test that asserts identical shapes for the same calls.
