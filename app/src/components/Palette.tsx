@@ -256,6 +256,13 @@ export function Palette({ open, onClose, service }: PaletteProps) {
       if (mountedRef.current) {
         if (finalProgress) {
           setProgress(finalProgress);
+        } else {
+          setProgress({
+            indexed: 0,
+            total: 0,
+            phase: "idle",
+            error: pollError,
+          });
         }
         setErrors((current) =>
           setOperationError(current, "index", pollError),

@@ -422,9 +422,147 @@ describe("Palette", () => {
     await clickButton(findButton(view, "palette-index"));
 
     expect(view.textContent).toContain("Indexed 5 files (0 removed)");
+    expect(view.querySelector('[data-testid="palette-progress"]')?.textContent).toBe(
+      "Index progress: 0/0 files",
+    );
+    expect(
+      view.querySelector('[data-testid="palette-progress-error"]')?.textContent,
+    ).toContain("progress unavailable");
     expect(
       view.querySelector('[data-testid="palette-error-index"]')?.textContent,
     ).toContain("progress unavailable");
+  });
+
+  it("ignores a stale settings load after a newer save", async () => {
+    let resolveSettings: (value: Settings) => void = () => {};
+    let resolveProgress: (value: ProgressInfo) => void = () => {};
+    const getSettings = vi.fn(
+      () =>
+        new Promise<Settings>((resolve) => {
+          resolveSettings = resolve;
+        }),
+    );
+    const getProgress = vi.fn(
+      () =>
+        new Promise<ProgressInfo>((resolve) => {
+          resolveProgress = resolve;
+        }),
+    );
+    const updateSettings = vi.fn().mockResolvedValue({
+      compact: true,
+      theme: "dark",
+    });
+    const service: OrganizerService = {
+      ...mockService,
+      getSettings,
+      getProgress,
+      updateSettings,
+    };
+    const { container: view } = await renderPalette(true, service);
+    const checkbox = view.querySelector('input[type="checkbox"]');
+    const select = view.querySelector("select");
+    if (!(checkbox instanceof HTMLInputElement) || !(select instanceof HTMLSelectElement)) {
+      throw new Error("settings controls missing");
+    }
+
+    act(() => {
+      checkbox.click();
+    });
+    await flush();
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    expect(checkbox.checked).toBe(true);
+    expect(select.value).toBe("dark");
+
+    resolveSettings({ compact: false, theme: "light" });
+    resolveProgress({ indexed: 0, total: 0, phase: "idle", error: null });
+    await flush();
+    expect(checkbox.checked).toBe(true);
+    expect(select.value).toBe("dark");
+    expect(view.querySelector('[data-testid="palette-error-load"]')).toBeNull();
+  });
+
+  it("ignores a stale settings rejection when a newer save wins", async () => {
+    let rejectFirst: (error: Error) => void = () => {};
+    const updateSettings = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Settings>((_resolve, reject) => {
+            rejectFirst = reject;
+          }),
+      )
+      .mockImplementationOnce(() =>
+        Promise.resolve({ compact: false, theme: "dark" }),
+      );
+    const service: OrganizerService = { ...mockService, updateSettings };
+    const { container: view } = await renderPalette(true, service);
+    const checkbox = view.querySelector('input[type="checkbox"]');
+    const select = view.querySelector("select");
+    if (!(checkbox instanceof HTMLInputElement) || !(select instanceof HTMLSelectElement)) {
+      throw new Error("settings controls missing");
+    }
+
+    act(() => {
+      checkbox.click();
+    });
+    await flush();
+    await setSelectValue(select, "dark");
+    expect(checkbox.checked).toBe(false);
+    expect(select.value).toBe("dark");
+
+    rejectFirst(new Error("stale save failed"));
+    await flush();
+    expect(checkbox.checked).toBe(false);
+    expect(select.value).toBe("dark");
+    expect(view.querySelector('[data-testid="palette-error-settings"]')).toBeNull();
+  });
+
+  it("ignores a late poll after index completion", async () => {
+    let progressCalls = 0;
+    let resolvePoll: ((value: ProgressInfo) => void) | null = null;
+    const getProgress = vi.fn(() => {
+      progressCalls += 1;
+      if (progressCalls === 1) {
+        return Promise.resolve({
+          indexed: 12,
+          total: 50,
+          phase: "idle",
+          error: null,
+        });
+      }
+      if (progressCalls === 2) {
+        return new Promise<ProgressInfo>((resolve) => {
+          resolvePoll = resolve;
+        });
+      }
+      return Promise.resolve({ indexed: 5, total: 5, phase: "idle", error: null });
+    });
+    const indexFolder = vi.fn(
+      () =>
+        new Promise<IndexSummary>((resolve) => {
+          setTimeout(() => resolve({ entries: 5, removals: 0 }), 250);
+        }),
+    );
+    const service: OrganizerService = { ...mockService, getProgress, indexFolder };
+    const { container: view } = await renderPalette(true, service);
+    const rootInput = view.querySelector('[data-testid="palette-root"]');
+    if (!(rootInput instanceof HTMLInputElement)) {
+      throw new Error("root input missing");
+    }
+    await setInputValue(rootInput, "C:\\data\\library");
+    await clickButton(findButton(view, "palette-index"));
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      if (!resolvePoll) {
+        throw new Error("progress poll did not start");
+      }
+      resolvePoll({ indexed: 0, total: 0, phase: "idle", error: null });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(view.textContent).toContain("Indexed 5 files (0 removed)");
+    expect(view.textContent).toContain("Index progress: 5/5 files");
   });
 
   it("clears the progress poll when unmounted mid-index", async () => {
