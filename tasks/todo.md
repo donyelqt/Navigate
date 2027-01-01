@@ -253,7 +253,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Dependencies: Task 12
   - Files likely touched: `crates/desktop/src-tauri/src/lib.rs`, `crates/desktop/Cargo.toml`, `tauri.conf.json`, capabilities
   - Scope: Large
-  - Status: Merged (PR #95, #96, #97, #98, #99, #100, #101, #102, #103, #104, #105, #106, #107, #108, #109, #110, #111).
+  - Status: Merged (PR #95, #96, #97, #98, #99, #100, #101, #102, #103, #104, #105, #106, #107, #108, #109, #110, #111, #126, #127, #128).
 
 - [x] Task 26: Add the React palette, virtualized results, filters, settings, and index progress
   - Description: Build the global Ctrl+K palette, result list, filters, settings, and index progress against the service interface.
