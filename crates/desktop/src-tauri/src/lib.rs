@@ -84,6 +84,19 @@ fn log_ipc(phase: &'static str, root: Option<&str>, err: &str) {
     ));
 }
 
+/// Run an IPC job and log a failure with a typed kind and no input text.
+async fn run_ipc<T, F>(phase: &'static str, root: Option<&str>, job: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    let result = run_blocking(job).await;
+    if let Err(err) = &result {
+        log_ipc(phase, root, err);
+    }
+    result
+}
+
 /// Index a real folder into the local index.
 #[tauri::command(rename = "indexFolder")]
 async fn index_folder(
@@ -92,15 +105,10 @@ async fn index_folder(
 ) -> Result<IndexSummary, String> {
     let state = state.inner().clone();
     let logged_root = root.clone();
-    let result = run_blocking(move || state.index_folder(&root)).await;
-    if result.is_err() {
-        log_ipc(
-            "index_folder",
-            Some(&logged_root),
-            result.as_ref().err().unwrap(),
-        );
-    }
-    result
+    run_ipc("index_folder", Some(&logged_root), move || {
+        state.index_folder(&root)
+    })
+    .await
 }
 
 /// Search indexed files.
@@ -111,25 +119,21 @@ async fn search(
     kind: String,
 ) -> Result<Vec<IndexedFile>, String> {
     let state = state.inner().clone();
-    let result = run_blocking(move || state.search(&query, &kind)).await;
-    if result.is_err() {
-        log_ipc("search", None, result.as_ref().err().unwrap());
-    }
-    result
+    run_ipc("search", None, move || state.search(&query, &kind)).await
 }
 
 /// List all indexed files.
 #[tauri::command]
 async fn list(state: State<'_, OrganizerState>) -> Result<Vec<IndexedFile>, String> {
     let state = state.inner().clone();
-    run_blocking(move || state.list()).await
+    run_ipc("list", None, move || state.list()).await
 }
 
 /// Read persisted settings.
 #[tauri::command(rename = "getSettings")]
 async fn get_settings(state: State<'_, OrganizerState>) -> Result<Settings, String> {
     let state = state.inner().clone();
-    run_blocking(move || state.get_settings()).await
+    run_ipc("get_settings", None, move || state.get_settings()).await
 }
 
 /// Persist a partial settings update.
@@ -139,28 +143,31 @@ async fn update_settings(
     settings: SettingsPatch,
 ) -> Result<Settings, String> {
     let state = state.inner().clone();
-    run_blocking(move || state.update_settings(settings)).await
+    run_ipc("update_settings", None, move || {
+        state.update_settings(settings)
+    })
+    .await
 }
 
 /// Read the current index progress.
 #[tauri::command(rename = "getProgress")]
 async fn get_progress(state: State<'_, OrganizerState>) -> Result<ProgressInfo, String> {
     let state = state.inner().clone();
-    run_blocking(move || state.get_progress()).await
+    run_ipc("get_progress", None, move || state.get_progress()).await
 }
 
 /// Open an indexed file with the operating system default action.
 #[tauri::command(rename = "openFile")]
 async fn open_file(state: State<'_, OrganizerState>, path: String) -> Result<(), String> {
     let state = state.inner().clone();
-    run_blocking(move || state.open_file(&path)).await
+    run_ipc("open_file", None, move || state.open_file(&path)).await
 }
 
 /// Reveal an indexed file in the operating system file manager.
 #[tauri::command(rename = "revealFile")]
 async fn reveal_file(state: State<'_, OrganizerState>, path: String) -> Result<(), String> {
     let state = state.inner().clone();
-    run_blocking(move || state.reveal_file(&path)).await
+    run_ipc("reveal_file", None, move || state.reveal_file(&path)).await
 }
 
 /// Start the Tauri shell.
