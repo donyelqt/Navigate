@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Palette } from "./components/Palette";
+import { createDefaultOrganizerService } from "./services/createService";
 
 export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [service] = useState(createDefaultOrganizerService);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -18,7 +20,11 @@ export function App() {
   return (
     <>
       <h1>navigate</h1>
-      <Palette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <Palette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        service={service}
+      />
     </>
   );
 }

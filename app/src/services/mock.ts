@@ -1,6 +1,14 @@
-export type { IndexedFile, Settings, ProgressInfo, KindFilter } from "./organizerService";
+export type {
+  IndexedFile,
+  IndexSummary,
+  Settings,
+  ProgressInfo,
+  ProgressPhase,
+  KindFilter,
+} from "./organizerService";
 import type {
   IndexedFile,
+  IndexSummary,
   KindFilter,
   OrganizerService,
   ProgressInfo,
@@ -23,7 +31,7 @@ const FILES: IndexedFile[] = [
 let settings: Settings = { compact: false, theme: "light" };
 
 export const mockService: OrganizerService = {
-  search(query: string, kind: KindFilter = "all"): IndexedFile[] {
+  async search(query: string, kind: KindFilter = "all"): Promise<IndexedFile[]> {
     const q = query.trim().toLowerCase();
     return FILES.filter((f) => {
       if (kind !== "all" && f.kind !== kind) {
@@ -35,16 +43,29 @@ export const mockService: OrganizerService = {
       return f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q);
     });
   },
-  list(): IndexedFile[] {
+  async list(): Promise<IndexedFile[]> {
     return FILES;
   },
-  getSettings(): Settings {
+  async indexFolder(root: string): Promise<IndexSummary> {
+    if (root.trim().length === 0) {
+      throw new Error("enter a valid folder path");
+    }
+    return { entries: FILES.length, removals: 0 };
+  },
+  async getSettings(): Promise<Settings> {
     return { ...settings };
   },
-  updateSettings(next: Partial<Settings>): void {
+  async updateSettings(next: Partial<Settings>): Promise<Settings> {
     settings = { ...settings, ...next };
+    return { ...settings };
   },
-  getProgress(): ProgressInfo {
-    return { indexed: 12, total: TOTAL };
+  async getProgress(): Promise<ProgressInfo> {
+    return { indexed: 12, total: TOTAL, phase: "idle", error: null };
+  },
+  openFile(): Promise<void> {
+    return Promise.resolve();
+  },
+  revealFile(): Promise<void> {
+    return Promise.resolve();
   },
 };

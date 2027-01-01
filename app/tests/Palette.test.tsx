@@ -4,42 +4,61 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Palette } from "../src/components/Palette";
 import { mockService } from "../src/services/mock";
+import type {
+  OrganizerService,
+  ProgressInfo,
+} from "../src/services/organizerService";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
-function renderPalette(open: boolean) {
+async function flush() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+async function renderPalette(
+  open: boolean,
+  service: OrganizerService = mockService,
+) {
   container = document.createElement("div");
   document.body.appendChild(container);
   const onClose = vi.fn();
   root = createRoot(container);
   act(() => {
-    root.render(<Palette open={open} onClose={onClose} />);
+    root?.render(<Palette open={open} onClose={onClose} service={service} />);
   });
+  await flush();
   return { container, onClose };
 }
 
 function cleanup() {
   if (root) {
     act(() => {
-      root.unmount();
+      root?.unmount();
     });
   }
   if (container) {
     container.remove();
   }
+  root = null;
+  container = null;
 }
 
-beforeEach(() => {
-  mockService.updateSettings({ compact: false, theme: "light" });
+beforeEach(async () => {
+  await mockService.updateSettings({ compact: false, theme: "light" });
 });
 
 afterEach(cleanup);
 
-function setInputValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+async function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    window.HTMLInputElement.prototype,
+    "value",
+  )?.set;
   if (!setter) {
     throw new Error("value setter missing");
   }
@@ -47,81 +66,197 @@ function setInputValue(input: HTMLInputElement, value: string) {
     setter.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  await flush();
 }
 
-function clickButton(button: HTMLButtonElement) {
+async function clickButton(button: HTMLButtonElement) {
   act(() => {
     button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
+  await flush();
 }
 
-function resultNames(container: HTMLDivElement | null): string[] {
-  if (!container) {
+function resultNames(target: HTMLDivElement | null): string[] {
+  if (!target) {
     return [];
   }
-  return Array.from(container.querySelectorAll('[data-testid="result-item"]')).map(
+  return Array.from(target.querySelectorAll('[data-testid="result-name"]')).map(
     (el) => (el.textContent ?? "").trim(),
   );
 }
 
+function findButton(
+  target: HTMLDivElement | null,
+  testId: string,
+): HTMLButtonElement {
+  const button = target?.querySelector(`[data-testid="${testId}"]`);
+  if (!(button instanceof HTMLButtonElement)) {
+    throw new Error(`${testId} button missing`);
+  }
+  return button;
+}
+
 describe("Palette", () => {
-  it("renders search, kind filters, settings, progress, and virtualized results when open", () => {
-    const { container } = renderPalette(true);
-    expect(container?.querySelector('[data-testid="palette-search"]')).not.toBeNull();
-    expect(container?.querySelectorAll('[data-testid="palette-filters"] button').length).toBe(3);
-    expect(container?.querySelector('input[type="checkbox"]')).not.toBeNull();
-    expect(container?.querySelector("select")).not.toBeNull();
-    expect(container?.textContent).toContain("Index progress: 12/50 files");
-    expect(resultNames(container).length).toBe(6);
+  it("renders search, kind filters, settings, progress, and virtualized results when open", async () => {
+    const { container: view } = await renderPalette(true);
+    expect(view.querySelector('[data-testid="palette-search"]')).not.toBeNull();
+    expect(
+      view.querySelectorAll('[data-testid="palette-filters"] button').length,
+    ).toBe(3);
+    expect(view.querySelector('input[type="checkbox"]')).not.toBeNull();
+    expect(view.querySelector("select")).not.toBeNull();
+    expect(view.textContent).toContain("Index progress: 12/50 files");
+    expect(resultNames(view).length).toBe(6);
   });
 
-  it("renders nothing when closed", () => {
-    const { container } = renderPalette(false);
-    expect(container?.querySelector('[data-testid="palette"]')).toBeNull();
+  it("renders nothing when closed", async () => {
+    const { container: view } = await renderPalette(false);
+    expect(view.querySelector('[data-testid="palette"]')).toBeNull();
   });
 
-  it("filters results by query", () => {
-    const { container } = renderPalette(true);
-    const input = container?.querySelector('[data-testid="palette-search"]') as HTMLInputElement;
-    setInputValue(input, "docs");
-    expect(resultNames(container)).toEqual(["docs"]);
+  it("filters results by query", async () => {
+    const { container: view } = await renderPalette(true);
+    const input = view.querySelector(
+      '[data-testid="palette-search"]',
+    ) as HTMLInputElement;
+    await setInputValue(input, "docs");
+    expect(resultNames(view)).toEqual(["docs"]);
   });
 
-  it("filters results by kind", () => {
-    const { container } = renderPalette(true);
-    const buttons = container?.querySelectorAll('[data-testid="palette-filters"] button') ?? [];
-    const folderButton = Array.from(buttons).find((b) => b.textContent === "folder") as HTMLButtonElement | undefined;
-    if (!folderButton) {
+  it("filters results by kind", async () => {
+    const { container: view } = await renderPalette(true);
+    const buttons =
+      view.querySelectorAll('[data-testid="palette-filters"] button') ?? [];
+    const folderButton = Array.from(buttons).find(
+      (b) => b.textContent === "folder",
+    );
+    if (!(folderButton instanceof HTMLButtonElement)) {
       throw new Error("folder filter button missing");
     }
-    clickButton(folderButton);
-    expect(resultNames(container)).toEqual(["docs", "assets"]);
+    await clickButton(folderButton);
+    expect(resultNames(view)).toEqual(["docs", "assets"]);
   });
 
-  it("focuses the search input when opened", () => {
-    const { container } = renderPalette(true);
-    const input = container?.querySelector('[data-testid="palette-search"]') as HTMLInputElement | null;
-    if (!input) {
+  it("focuses the search input when opened", async () => {
+    const { container: view } = await renderPalette(true);
+    const input = view.querySelector('[data-testid="palette-search"]');
+    if (!(input instanceof HTMLInputElement)) {
       throw new Error("search input missing");
     }
     expect(document.activeElement).toBe(input);
   });
 
-  it("calls onClose on Escape", () => {
-    const { onClose } = renderPalette(true);
+  it("calls onClose on Escape", async () => {
+    const { onClose } = await renderPalette(true);
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     });
+    await flush();
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("keeps settings persisted through the mock service", () => {
-    mockService.updateSettings({ compact: true, theme: "dark" });
-    const { container } = renderPalette(true);
-    const checkbox = container?.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
-    expect(checkbox?.checked).toBe(true);
-    const select = container?.querySelector("select") as HTMLSelectElement | null;
-    expect(select?.value).toBe("dark");
-    expect(mockService.getSettings()).toEqual({ compact: true, theme: "dark" });
+  it("keeps settings persisted through the mock service", async () => {
+    await mockService.updateSettings({ compact: true, theme: "dark" });
+    const { container: view } = await renderPalette(true);
+    const checkbox = view.querySelector('input[type="checkbox"]');
+    const select = view.querySelector("select");
+    expect(checkbox instanceof HTMLInputElement ? checkbox.checked : null).toBe(
+      true,
+    );
+    expect(select instanceof HTMLSelectElement ? select.value : null).toBe(
+      "dark",
+    );
+    expect(await mockService.getSettings()).toEqual({
+      compact: true,
+      theme: "dark",
+    });
+  });
+
+  it("indexes a folder and refreshes the results", async () => {
+    const indexFolder = vi.fn(mockService.indexFolder);
+    const service: OrganizerService = { ...mockService, indexFolder };
+    const { container: view } = await renderPalette(true, service);
+    const rootInput = view.querySelector('[data-testid="palette-root"]');
+    if (!(rootInput instanceof HTMLInputElement)) {
+      throw new Error("root input missing");
+    }
+    await setInputValue(rootInput, "C:\\data\\library");
+    await clickButton(findButton(view, "palette-index"));
+    expect(indexFolder).toHaveBeenCalledWith("C:\\data\\library");
+    expect(view.textContent).toContain(
+      "Indexed 50 files (0 removed)",
+    );
+  });
+
+  it("shows honest index errors and progress phases", async () => {
+    const { container: view } = await renderPalette(true);
+    await clickButton(findButton(view, "palette-index"));
+    expect(view.querySelector('[data-testid="palette-error"]')?.textContent).toContain(
+      "enter a valid folder path",
+    );
+
+    const scanningProgress: ProgressInfo = {
+      indexed: 0,
+      total: 0,
+      phase: "scanning",
+      error: null,
+    };
+    const scanningService: OrganizerService = {
+      ...mockService,
+      getProgress: vi.fn().mockResolvedValue(scanningProgress),
+    };
+    cleanup();
+    const { container: scanningView } = await renderPalette(
+      true,
+      scanningService,
+    );
+    expect(
+      scanningView.querySelector('[data-testid="palette-progress"]')?.textContent,
+    ).toBe("Index progress: scanning folder");
+  });
+
+  it("shows the indexed progress error", async () => {
+    const errorProgress: ProgressInfo = {
+      indexed: 0,
+      total: 0,
+      phase: "idle",
+      error: "could not scan folder",
+    };
+    const service: OrganizerService = {
+      ...mockService,
+      getProgress: vi.fn().mockResolvedValue(errorProgress),
+    };
+    const { container: view } = await renderPalette(true, service);
+    expect(
+      view.querySelector('[data-testid="palette-progress-error"]')
+        ?.textContent,
+    ).toContain("could not scan folder");
+  });
+
+  it("calls open and reveal actions for a result", async () => {
+    const openFile = vi.fn(mockService.openFile);
+    const revealFile = vi.fn(mockService.revealFile);
+    const service: OrganizerService = { ...mockService, openFile, revealFile };
+    const { container: view } = await renderPalette(true, service);
+    const firstItem = view.querySelector('[data-testid="result-item"]');
+    if (!firstItem) {
+      throw new Error("result item missing");
+    }
+    const openButton = firstItem.querySelector('[data-testid="result-open"]');
+    const revealButton = firstItem.querySelector(
+      '[data-testid="result-reveal"]',
+    );
+    if (
+      !(openButton instanceof HTMLButtonElement) ||
+      !(revealButton instanceof HTMLButtonElement)
+    ) {
+      throw new Error("result actions missing");
+    }
+    await clickButton(openButton);
+    expect(openFile).toHaveBeenCalledWith("dir/file1.txt");
+    expect(view.textContent).toContain("Opened file1.txt");
+    await clickButton(revealButton);
+    expect(revealFile).toHaveBeenCalledWith("dir/file1.txt");
+    expect(view.textContent).toContain("Revealed file1.txt");
   });
 });
