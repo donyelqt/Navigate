@@ -1,2 +1,2 @@
-fuzz/target
-fuzz/artifacts
+/target
+/artifacts
