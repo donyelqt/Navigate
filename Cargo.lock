@@ -1669,6 +1669,7 @@ dependencies = [
 name = "navigate-desktop"
 version = "0.1.0"
 dependencies = [
+ "navigate-core",
  "serde",
  "tauri",
  "tauri-build",
