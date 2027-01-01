@@ -271,7 +271,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Dependencies: Task 25
   - Files likely touched: `app/src/services/...`, `app/src/services/__tests__/...`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Merged (PR #131, #132, #133, #134, #135, #136, #137).
 
 - [ ] Task 28: Run the real-machine flow: index a drive, search, open, and reveal
   - Description: Install/run the desktop shell on a real Windows machine, index a real folder or drive, search, open, and reveal.
