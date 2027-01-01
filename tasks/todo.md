@@ -273,7 +273,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Medium
   - Status: Merged (PR #131, #132, #133, #134, #135, #136, #137).
 
-- [x] Task 28: Run the real-machine flow: index a drive, search, open, and reveal
+- [x] Task 28: Run the real-machine flow: index a folder or drive, search, open, and reveal
   - Description: Install/run the desktop shell on a real Windows machine, index a real folder or drive, search, open, and reveal.
   - Acceptance: The flow completes; results are correct; open/reveal works; index progress and errors are honest; the machine, date, and result are recorded.
   - Verify: Manual run with screenshots or notes; record in `docs/PERFORMANCE.md` or a notes file with hardware and result.
