@@ -282,14 +282,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Medium
   - Status: Complete (real-machine flow PASS recorded in docs/PERFORMANCE.md, 2027-01-01; code merged in PRs #142, #143, #144).
 
-- [ ] Task 29: Close the phase with green core/app tests, the contract test, and a recorded real-machine run
+- [x] Task 29: Close the phase with green core/app tests, the contract test, and a recorded real-machine run
   - Description: Run the exit checks and update the phase status.
   - Acceptance: Core/app tests and contract test are green; the real-machine flow is recorded; no HTTP client is linked; no mock-only claim stands in for real parity.
   - Verify: Full test/build commands, `gh pr checks`, and the recorded real-machine run.
   - Dependencies: Tasks 25-28
   - Files likely touched: `tasks/index.md`, `docs/PERFORMANCE.md`, `.github/workflows/ci.yml`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Complete (Phase 04 close recorded 2027-01-01; see tasks/index.md).
 
 **Checkpoint:** the real flow works on a real Windows machine; mock and adapter shapes match; the binary has no linked HTTP client.
 
