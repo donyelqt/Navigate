@@ -47,11 +47,11 @@ Date: 2027-01-01.
 - `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean.
 - `cargo test --workspace --locked`: 137 passed, 0 failed, 2 ignored.
 - `cargo test --test perf --locked -- --ignored`: 1 passed.
-- `cargo build -p navigate-desktop --offline`: green.
+- `cargo clean -p navigate-desktop` then `cargo build -p navigate-desktop --offline`: green, 33.9s, no warnings; stopped the running desktop app first to avoid a locked linker output.
 - App: typecheck/lint clean, 32/32 tests, build green.
-- HTTP audit: `cargo tree -p navigate-desktop --edges normal` and the built binary contain no `reqwest`/`hyper`/`ureq`/`isahc`/`surf`/`curl` references; `cargo tree -i` shows no reverse dependencies. `Cargo.lock` retains lock-only `reqwest`/`hyper` entries not reachable from the desktop build graph.
+- HTTP audit: exact crate/symbol tokens `reqwest`, `hyper::`, `ureq`, `isahc`, `libcurl`, `curl_easy`, `surf::` are absent from the desktop build graph and binary; `cargo tree -i` shows no reverse dependencies. `Cargo.lock` retains lock-only `reqwest`/`hyper` entries not reachable from the desktop build graph.
 - Real-machine flow: 1,503 files indexed in 864 ms; open/reveal verified; reindex 1502 files / 1 removed; no console/page errors. See `docs/PERFORMANCE.md`.
-- PR #146 checks: green. Main CI: green at `cce51f1`.
+- PR #146 checks: green. `ci` workflow: green at `cce51f1` (3/3 jobs).
 
 ## Phase 03 mutation coverage
 
