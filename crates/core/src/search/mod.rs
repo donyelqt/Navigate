@@ -81,9 +81,10 @@ pub fn search(query: &Query, store: &Store) -> rusqlite::Result<SearchResult> {
 /// Search one page with FTS5 matching, SQL-side filters, and scoring.
 ///
 /// Terms and phrases run through [`Store::query_matching`] before scoring and
-/// pagination; filter-only queries use [`Store::query_paged`]. When the page
-/// query returns no records, a bounded typo fallback scans the 50 newest rows.
-/// `has_more` reports whether more rows exist beyond `offset + limit`.
+/// pagination; filter-only queries use [`Store::query_paged`]. Only a query
+/// with no matches at all runs the bounded typo fallback; an empty page past
+/// the last match stays empty. `has_more` reports whether more rows exist
+/// beyond `offset + limit`.
 pub fn search_paged(
     query: &Query,
     store: &Store,
@@ -93,17 +94,19 @@ pub fn search_paged(
     let start = Instant::now();
     let match_expr = match_expression(query)?;
     let has_terms = !match_expr.is_empty();
-    let (mut records, mut has_more) = if has_terms {
+    let (mut records, mut has_more, any_matches) = if has_terms {
         let ordered = order_records(store.query_matching(query, &match_expr)?, query);
         let total = ordered.len();
         let page: Vec<FileRecord> = ordered.into_iter().skip(offset).take(limit).collect();
         let has_more = offset.saturating_add(page.len()) < total;
-        (page, has_more)
+        (page, has_more, total > 0)
     } else {
-        store.query_paged(query, limit, offset)?
+        let (page, has_more) = store.query_paged(query, limit, offset)?;
+        let any_matches = !page.is_empty() || !store.query_paged(query, 1, 0)?.0.is_empty();
+        (page, has_more, any_matches)
     };
     let mut guidance = None;
-    if records.is_empty() {
+    if !any_matches {
         let newest = store.query_newest(50)?;
         let matched = typo::find_close_matches(query, &newest);
         if !matched.is_empty() {

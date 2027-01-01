@@ -117,3 +117,33 @@ fn paged_search_empty_page_reports_guidance() {
     assert!(!result.has_more);
     assert_eq!(result.guidance.as_deref(), Some("no matches found"));
 }
+
+#[test]
+fn paged_search_offset_past_end_returns_empty_without_fallback() {
+    let (_dir, store) = setup();
+    let parsed = parse_query("quarterly").expect("parse query");
+    let result = search_paged(&parsed, &store, 5, 10).expect("past end page");
+    assert!(result.records.is_empty());
+    assert!(!result.has_more);
+    assert_eq!(result.guidance, None);
+}
+
+#[test]
+fn paged_search_zero_limit_returns_empty_page_without_fallback() {
+    let (_dir, store) = setup();
+    let parsed = parse_query("quarterly").expect("parse query");
+    let result = search_paged(&parsed, &store, 0, 0).expect("zero limit page");
+    assert!(result.records.is_empty());
+    assert!(result.has_more);
+    assert_eq!(result.guidance, None);
+}
+
+#[test]
+fn paged_filter_only_offset_past_end_returns_empty_without_fallback() {
+    let (_dir, store) = setup();
+    let parsed = parse_query("type:txt").expect("parse query");
+    let result = search_paged(&parsed, &store, 5, 10).expect("past end page");
+    assert!(result.records.is_empty());
+    assert!(!result.has_more);
+    assert_eq!(result.guidance, None);
+}
