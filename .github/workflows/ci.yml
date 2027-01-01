@@ -21,6 +21,21 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+        if: hashFiles('crates/desktop/src-tauri/tauri.conf.json') != ''
+        with:
+          version: 10.0.0
+      - uses: actions/setup-node@v4
+        if: hashFiles('crates/desktop/src-tauri/tauri.conf.json') != ''
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: build frontend assets for desktop shell
+        if: hashFiles('crates/desktop/src-tauri/tauri.conf.json') != ''
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter navigate-app build
       - name: format
         if: hashFiles('crates/**/Cargo.toml') != ''
         run: cargo fmt --all --check
