@@ -15,7 +15,7 @@ The spec is the behavior contract. The plan is the sequence. The todo is the wor
 - Phase 01: verified 2026-12-31. Scanner traversal, options, exclusions, and the file limit are merged (PR #15). The SQLite schema and idempotent upsert/remove merged in PRs #12 and #13, with the schema in `crates/core/migrations/0001_init.sql` (PR #29). Metadata-only sync and root-scoped removal are merged (PR #16), with integration tests in PR #24. Checkpoint storage merged in PR #18; batched resume merged in PR #31. The 100k smoke merged in PR #33. Scanner and sync tests live in `crates/core/tests/scan_store.rs`. Core modules now live in per-module src directories (PR #30).
 - Phase 02: verified 2027-01-01. Search split (PRs #42, #43, #44), ranking and scoring (PRs #46, #47, #48, #49), filters (PRs #51, #53, #54, #55, #56, #57), typo fallback (PRs #58, #59, #60, #61, #62, #63), pagination with has_more (PRs #64, #65, #67, #68, #69, #70, #71, #72), and phase exit (PR #73).
 - Phase 03: verified 2027-01-01. Change detection merged (PRs #74–#92); phase exit and coverage report merged (PR #93).
-- Phase 04: verified 2027-01-01. Tauri 2 shell merged (PRs #95–#111); phase exit and coverage report merged (PR #112). React palette, virtualized results, filters, settings, and index progress merged (PRs #114–#120). Echo command smoke invocation merged (PRs #126–#128). Service interface and contract test merged (PRs #131–#137).
+- Phase 04: code merged 2027-01-01; Task 28 real-machine run recorded. Tauri 2 shell merged (PRs #95–#111); phase exit doc merged (PR #112). React palette, virtualized results, filters, settings, and index progress merged (PRs #114–#120). Echo command smoke invocation merged (PRs #126–#128). Service interface and contract test merged (PRs #131–#137). Task 29 close pending.
 
 ## Rules
 
@@ -34,7 +34,7 @@ The spec is the behavior contract. The plan is the sequence. The todo is the wor
 | 01 scanner and store | Verified | Cold and resumed scans match; re-scan is a no-op; limits enforced; 100k smoke recorded |
 | 02 search engine | Verified | Determinism, hostile inputs, pagination, and two CI perf runs green |
 | 03 change detection | Verified | Watcher, sweep, delete/prune, rename/move, extension change, and watcher failure tests green |
-| 04 desktop shell | Verified | Tauri shell, validated echo command, self-only CSP, minimal capabilities, no HTTP client, echo command smoke invocation, React palette, virtualized results, filters, settings, and index progress, service interface and contract test green |
+| 04 desktop shell | Code merged; close pending | Tauri shell, validated echo command, self-only CSP, minimal capabilities, echo command smoke invocation, React palette, virtualized results, filters, settings, and index progress, service interface and contract test green, real-machine index/search/open/reveal run recorded (2027-01-01); Task 29 close pending (full test/build, dependency/HTTP audit, phase exit) |
 | 05 hardening and measurement | Not started | One-hour fuzz clean, idle CPU recorded, PERFORMANCE.md measured-only |
 | 06 packaging and release | Not started | Clean-VM install, upgrade, uninstall, and checksum verification pass |
 | 07 landing page | Not started | Vercel deploy from main, zero third-party requests, winner recorded |
