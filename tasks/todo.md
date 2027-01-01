@@ -255,14 +255,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Large
   - Status: Merged (PR #95, #96, #97, #98, #99, #100, #101, #102, #103, #104, #105, #106, #107, #108, #109, #110, #111).
 
-- [ ] Task 26: Add the React palette, virtualized results, filters, settings, and index progress
+- [x] Task 26: Add the React palette, virtualized results, filters, settings, and index progress
   - Description: Build the global Ctrl+K palette, result list, filters, settings, and index progress against the service interface.
   - Acceptance: The palette opens globally; results are virtualized; filters work; settings persist through the service; progress is honest; keyboard and focus behavior are usable.
   - Verify: Component tests for palette/results/filters/settings/progress; keyboard/focus check; responsive check at mobile and desktop widths.
   - Dependencies: Tasks 25 and 27
   - Files likely touched: `app/src/...`, `app/src/components/...`
   - Scope: Large
-  - Status: Not started.
+  - Status: Merged (PR #114, #115, #116, #117, #118, #119, #120, #121, #122).
 
 - [ ] Task 27: Add the service interface and the mock/real contract test
   - Description: Define `OrganizerService` with mock and Tauri adapters; add a contract test that asserts identical shapes for the same calls.
