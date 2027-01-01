@@ -16,7 +16,7 @@ START=$(date +%s)
 PIDS=()
 for target in query_parse fingerprint search; do
     (
-        cd "$ROOT/fuzz"
+        cd "$ROOT"
         cargo +nightly fuzz run --sanitizer address "$target" -- \
             "-max_total_time=$SECONDS" \
             "-timeout=30" \
