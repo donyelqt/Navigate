@@ -213,6 +213,9 @@ impl OrganizerState {
     /// Open an indexed file with the operating system default action.
     pub fn open_file(&self, path: &str) -> Result<(), String> {
         let target = self.indexed_existing_path(path)?;
+        if is_executable_target(&target) {
+            return Err("opening executable files is not allowed".to_string());
+        }
         launch_target(&target, LaunchAction::Open)
     }
 
@@ -428,17 +431,49 @@ fn load_settings(store: &Store) -> Result<Settings, String> {
 
 fn persist_settings(store: &Store, settings: &Settings) -> Result<(), String> {
     let compact = if settings.compact { "true" } else { "false" };
+    let tx = store
+        .connection()
+        .unchecked_transaction()
+        .map_err(|_| "could not save settings".to_string())?;
     for (key, value) in [("compact", compact), ("theme", settings.theme.as_str())] {
-        store
-            .connection()
-            .execute(
-                "INSERT INTO settings(key, value) VALUES (?1, ?2) \
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [key, value],
-            )
-            .map_err(|_| "could not save settings".to_string())?;
+        tx.execute(
+            "INSERT INTO settings(key, value) VALUES (?1, ?2) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        )
+        .map_err(|_| "could not save settings".to_string())?;
     }
-    Ok(())
+    tx.commit()
+        .map_err(|_| "could not save settings".to_string())
+}
+
+fn is_executable_target(path: &Path) -> bool {
+    let Some(extension) = path.extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    matches!(
+        extension.to_ascii_lowercase().as_str(),
+        "exe"
+            | "bat"
+            | "cmd"
+            | "com"
+            | "scr"
+            | "msi"
+            | "ps1"
+            | "vbs"
+            | "vbe"
+            | "js"
+            | "jse"
+            | "wsf"
+            | "wsh"
+            | "jar"
+            | "reg"
+            | "lnk"
+            | "cpl"
+            | "msc"
+            | "pif"
+            | "hta"
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -450,6 +485,8 @@ enum LaunchAction {
 fn launch_target(target: &Path, action: LaunchAction) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+
         let native_path = target.to_string_lossy().replace('/', "\\");
         let mut command = Command::new("explorer.exe");
         match action {
@@ -457,7 +494,7 @@ fn launch_target(target: &Path, action: LaunchAction) -> Result<(), String> {
                 command.arg(&native_path);
             }
             LaunchAction::Reveal => {
-                command.arg(format!("/select,{native_path}"));
+                command.raw_arg(format!("/select,\"{native_path}\""));
             }
         }
         command.spawn().map_err(|_| match action {

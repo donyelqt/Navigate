@@ -236,3 +236,21 @@ fn open_and_reveal_validate_paths_without_spawning() {
         "file is no longer available"
     );
 }
+
+#[test]
+fn open_refuses_executable_files() {
+    let temp = TempRoot::new();
+    let root = temp.path().join("library");
+    fs::create_dir_all(&root).expect("create library");
+    let launcher = write_file(&root, "tool.EXE", "not a real executable");
+    let state = state_for(&temp);
+    state
+        .index_folder(&root.to_string_lossy())
+        .expect("index folder");
+    let indexed_path = state.search("tool", "all").expect("search")[0].path.clone();
+    assert_eq!(
+        state.open_file(&indexed_path).unwrap_err(),
+        "opening executable files is not allowed"
+    );
+    assert!(launcher.exists());
+}
