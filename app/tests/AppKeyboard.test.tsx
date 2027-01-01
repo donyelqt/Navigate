@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 describe("App keyboard", () => {
-  it("opens the palette on Ctrl+K and toggles it closed on a second Ctrl+K", () => {
+  it("opens the palette on Ctrl+K and toggles it closed on a second Ctrl+K", async () => {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -32,9 +32,15 @@ describe("App keyboard", () => {
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { ctrlKey: true, key: "k" }));
     });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(container.querySelector('[data-testid="palette"]')).not.toBeNull();
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { ctrlKey: true, key: "k" }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(container.querySelector('[data-testid="palette"]')).toBeNull();
   });

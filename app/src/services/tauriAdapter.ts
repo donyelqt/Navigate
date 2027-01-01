@@ -1,4 +1,5 @@
 import type {
+  IndexSummary,
   IndexedFile,
   KindFilter,
   OrganizerService,
@@ -6,10 +7,17 @@ import type {
   Settings,
 } from "./organizerService";
 
-type Invoke = (cmd: string, args?: Record<string, unknown>) => unknown;
+type Invoke = (
+  cmd: string,
+  args?: Record<string, unknown>,
+) => unknown | Promise<unknown>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
 function isIndexedFile(value: unknown): value is IndexedFile {
@@ -17,7 +25,7 @@ function isIndexedFile(value: unknown): value is IndexedFile {
     return false;
   }
   return (
-    typeof value.id === "number" &&
+    isNonNegativeInteger(value.id) &&
     typeof value.path === "string" &&
     typeof value.name === "string" &&
     (value.kind === "file" || value.kind === "folder")
@@ -42,7 +50,23 @@ function isProgressInfo(value: unknown): value is ProgressInfo {
   if (!isRecord(value)) {
     return false;
   }
-  return typeof value.indexed === "number" && typeof value.total === "number";
+  return (
+    isNonNegativeInteger(value.indexed) &&
+    isNonNegativeInteger(value.total) &&
+    (value.phase === "idle" ||
+      value.phase === "scanning" ||
+      value.phase === "indexing") &&
+    (value.error === null || typeof value.error === "string")
+  );
+}
+
+function isIndexSummary(value: unknown): value is IndexSummary {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    isNonNegativeInteger(value.entries) && isNonNegativeInteger(value.removals)
+  );
 }
 
 function expectIndexedFileList(value: unknown, command: string): IndexedFile[] {
@@ -52,9 +76,9 @@ function expectIndexedFileList(value: unknown, command: string): IndexedFile[] {
   return value;
 }
 
-function expectSettings(value: unknown): Settings {
+function expectSettings(value: unknown, command: string): Settings {
   if (!isSettings(value)) {
-    throw new Error("getSettings command returned an invalid result shape");
+    throw new Error(`${command} command returned an invalid result shape`);
   }
   return value;
 }
@@ -66,22 +90,50 @@ function expectProgressInfo(value: unknown): ProgressInfo {
   return value;
 }
 
+function expectIndexSummary(value: unknown): IndexSummary {
+  if (!isIndexSummary(value)) {
+    throw new Error("indexFolder command returned an invalid result shape");
+  }
+  return value;
+}
+
+function expectVoid(value: unknown, command: string): void {
+  if (value !== null && value !== undefined) {
+    throw new Error(`${command} command returned an invalid result shape`);
+  }
+}
+
 export function createTauriOrganizerService(invoke: Invoke): OrganizerService {
   return {
-    search(query: string, kind: KindFilter = "all"): IndexedFile[] {
-      return expectIndexedFileList(invoke("search", { query, kind }), "search");
+    async search(query: string, kind: KindFilter = "all"): Promise<IndexedFile[]> {
+      return expectIndexedFileList(
+        await invoke("search", { query, kind }),
+        "search",
+      );
     },
-    list(): IndexedFile[] {
-      return expectIndexedFileList(invoke("list", {}), "list");
+    async list(): Promise<IndexedFile[]> {
+      return expectIndexedFileList(await invoke("list", {}), "list");
     },
-    getSettings(): Settings {
-      return expectSettings(invoke("getSettings", {}));
+    async indexFolder(root: string): Promise<IndexSummary> {
+      return expectIndexSummary(await invoke("indexFolder", { root }));
     },
-    updateSettings(settings: Partial<Settings>): void {
-      invoke("updateSettings", { settings });
+    async getSettings(): Promise<Settings> {
+      return expectSettings(await invoke("getSettings", {}), "getSettings");
     },
-    getProgress(): ProgressInfo {
-      return expectProgressInfo(invoke("getProgress", {}));
+    async updateSettings(settings: Partial<Settings>): Promise<Settings> {
+      return expectSettings(
+        await invoke("updateSettings", { settings }),
+        "updateSettings",
+      );
+    },
+    async getProgress(): Promise<ProgressInfo> {
+      return expectProgressInfo(await invoke("getProgress", {}));
+    },
+    async openFile(path: string): Promise<void> {
+      expectVoid(await invoke("openFile", { path }), "openFile");
+    },
+    async revealFile(path: string): Promise<void> {
+      expectVoid(await invoke("revealFile", { path }), "revealFile");
     },
   };
 }
