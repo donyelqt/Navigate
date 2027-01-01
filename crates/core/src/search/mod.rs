@@ -3,6 +3,7 @@
 use std::time::Instant;
 
 use crate::query::{Query, QueryPart};
+use crate::score::order_records;
 use crate::store::{FileRecord, Store};
 use crate::typo;
 
@@ -43,14 +44,21 @@ pub struct SearchResult {
     pub has_more: bool,
 }
 
-/// Search using the store's SQL-side filter query.
+/// Search with FTS5 matching, SQL-side filters, and deterministic scoring.
 ///
-/// `type:`, `size:`, and `date:` filters are applied in SQL via
-/// [`Store::query_files`]. When the filter query returns no records, a
-/// bounded typo fallback scans the 50 newest rows.
+/// Terms and phrases run through [`Store::query_matching`]; `type:`, `size:`,
+/// and `date:` filters are applied in SQL. Results are ordered by score, then
+/// mtime, then path. When the query returns no records, a bounded typo
+/// fallback scans the 50 newest rows.
 pub fn search(query: &Query, store: &Store) -> rusqlite::Result<SearchResult> {
     let start = Instant::now();
-    let mut records = store.query_files(query)?;
+    let match_expr = match_expression(query)?;
+    let has_terms = !match_expr.is_empty();
+    let mut records = if has_terms {
+        order_records(store.query_matching(query, &match_expr)?, query)
+    } else {
+        store.query_files(query)?
+    };
     let mut guidance = None;
     if records.is_empty() {
         let newest = store.query_newest(50)?;
@@ -70,12 +78,12 @@ pub fn search(query: &Query, store: &Store) -> rusqlite::Result<SearchResult> {
     })
 }
 
-/// Search one page using the store's SQL-side filter query.
+/// Search one page with FTS5 matching, SQL-side filters, and scoring.
 ///
-/// `type:`, `size:`, and `date:` filters are applied in SQL via
-/// [`Store::query_paged`]. When the page query returns no records, a
-/// bounded typo fallback scans the 50 newest rows. `has_more` reports
-/// whether more rows exist beyond `offset + limit`.
+/// Terms and phrases run through [`Store::query_matching`] before scoring and
+/// pagination; filter-only queries use [`Store::query_paged`]. When the page
+/// query returns no records, a bounded typo fallback scans the 50 newest rows.
+/// `has_more` reports whether more rows exist beyond `offset + limit`.
 pub fn search_paged(
     query: &Query,
     store: &Store,
@@ -83,7 +91,17 @@ pub fn search_paged(
     offset: usize,
 ) -> rusqlite::Result<SearchResult> {
     let start = Instant::now();
-    let (mut records, mut has_more) = store.query_paged(query, limit, offset)?;
+    let match_expr = match_expression(query)?;
+    let has_terms = !match_expr.is_empty();
+    let (mut records, mut has_more) = if has_terms {
+        let ordered = order_records(store.query_matching(query, &match_expr)?, query);
+        let total = ordered.len();
+        let page: Vec<FileRecord> = ordered.into_iter().skip(offset).take(limit).collect();
+        let has_more = offset.saturating_add(page.len()) < total;
+        (page, has_more)
+    } else {
+        store.query_paged(query, limit, offset)?
+    };
     let mut guidance = None;
     if records.is_empty() {
         let newest = store.query_newest(50)?;
@@ -101,5 +119,13 @@ pub fn search_paged(
         elapsed_ms,
         guidance,
         has_more,
+    })
+}
+
+fn match_expression(query: &Query) -> rusqlite::Result<String> {
+    build_match(query).map_err(|error| match error {
+        SearchError::UnsafeTerm(_) => {
+            rusqlite::Error::InvalidParameterName("unsafe search term".to_string())
+        }
     })
 }
