@@ -1,21 +1,11 @@
-export interface IndexedFile {
-  id: number;
-  path: string;
-  name: string;
-  kind: "file" | "folder";
-}
-
-export interface Settings {
-  compact: boolean;
-  theme: "light" | "dark";
-}
-
-export interface ProgressInfo {
-  indexed: number;
-  total: number;
-}
-
-export type KindFilter = "all" | "file" | "folder";
+export type { IndexedFile, Settings, ProgressInfo, KindFilter } from "./organizerService";
+import type {
+  IndexedFile,
+  KindFilter,
+  OrganizerService,
+  ProgressInfo,
+  Settings,
+} from "./organizerService";
 
 const TOTAL = 50;
 
@@ -32,7 +22,7 @@ const FILES: IndexedFile[] = [
 
 let settings: Settings = { compact: false, theme: "light" };
 
-export const mockService = {
+export const mockService: OrganizerService = {
   search(query: string, kind: KindFilter = "all"): IndexedFile[] {
     const q = query.trim().toLowerCase();
     return FILES.filter((f) => {
