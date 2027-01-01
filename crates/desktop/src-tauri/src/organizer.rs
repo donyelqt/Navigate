@@ -5,8 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
 use navigate_core::fingerprint::fingerprint_key;
+use navigate_core::logging::{self, ErrorKind};
 use navigate_core::query::parse_query;
 use navigate_core::scan::{scan_options, FileEntry, ScanOptions};
 use navigate_core::search::search as core_search;
@@ -121,6 +123,25 @@ impl OrganizerState {
 
     /// Search indexed files using the core parser and FTS engine.
     pub fn search(&self, query: &str, kind: &str) -> Result<Vec<IndexedFile>, String> {
+        let started = Instant::now();
+        match self.search_inner(query, kind) {
+            Ok(records) => Ok(records),
+            Err(err) => {
+                logging::emit(&logging::failure(
+                    "organizer",
+                    "search",
+                    ErrorKind::from_text(&err),
+                    None,
+                    None,
+                    None,
+                    started.elapsed().as_millis() as u64,
+                ));
+                Err(err)
+            }
+        }
+    }
+
+    fn search_inner(&self, query: &str, kind: &str) -> Result<Vec<IndexedFile>, String> {
         if query.chars().count() > MAX_QUERY_LEN {
             return Err("search query is too long".to_string());
         }
@@ -173,6 +194,25 @@ impl OrganizerState {
     /// scan has counted real entries. `indexed` advances batch by batch, and
     /// `idle` with no error is set only after every entry and removal commits.
     pub fn index_folder(&self, root: &str) -> Result<IndexSummary, String> {
+        let started = Instant::now();
+        match self.index_folder_inner(root) {
+            Ok(summary) => Ok(summary),
+            Err(err) => {
+                logging::emit(&logging::failure(
+                    "organizer",
+                    "index_folder",
+                    ErrorKind::from_text(&err),
+                    Some(Path::new(root)),
+                    None,
+                    None,
+                    started.elapsed().as_millis() as u64,
+                ));
+                Err(err)
+            }
+        }
+    }
+
+    fn index_folder_inner(&self, root: &str) -> Result<IndexSummary, String> {
         let root_path = validate_root(root)?;
         self.begin_scan()?;
 
@@ -212,6 +252,25 @@ impl OrganizerState {
 
     /// Open an indexed file with the operating system default action.
     pub fn open_file(&self, path: &str) -> Result<(), String> {
+        let started = Instant::now();
+        match self.open_file_inner(path) {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                logging::emit(&logging::failure(
+                    "organizer",
+                    "open_file",
+                    ErrorKind::from_text(&err),
+                    None,
+                    Some(Path::new(path)),
+                    None,
+                    started.elapsed().as_millis() as u64,
+                ));
+                Err(err)
+            }
+        }
+    }
+
+    fn open_file_inner(&self, path: &str) -> Result<(), String> {
         let target = self.indexed_existing_path(path)?;
         if is_executable_target(&target) {
             return Err("opening executable files is not allowed".to_string());
@@ -221,6 +280,25 @@ impl OrganizerState {
 
     /// Reveal an indexed file in the operating system file manager.
     pub fn reveal_file(&self, path: &str) -> Result<(), String> {
+        let started = Instant::now();
+        match self.reveal_file_inner(path) {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                logging::emit(&logging::failure(
+                    "organizer",
+                    "reveal_file",
+                    ErrorKind::from_text(&err),
+                    None,
+                    Some(Path::new(path)),
+                    None,
+                    started.elapsed().as_millis() as u64,
+                ));
+                Err(err)
+            }
+        }
+    }
+
+    fn reveal_file_inner(&self, path: &str) -> Result<(), String> {
         let target = self.indexed_existing_path(path)?;
         launch_target(&target, LaunchAction::Reveal)
     }

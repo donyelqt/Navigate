@@ -3,8 +3,10 @@
 pub mod organizer;
 
 use serde::Serialize;
+use std::path::Path;
 use tauri::{Manager, State};
 
+use navigate_core::logging::{self, ErrorKind};
 use organizer::{IndexSummary, IndexedFile, OrganizerState, ProgressInfo, Settings, SettingsPatch};
 
 /// Maximum length accepted by the echo command input.
@@ -69,6 +71,19 @@ where
         .map_err(|_| "worker failed".to_string())?
 }
 
+/// Log an IPC failure with a typed kind and no input text.
+fn log_ipc(phase: &'static str, root: Option<&str>, err: &str) {
+    logging::emit(&logging::failure(
+        "ipc",
+        phase,
+        ErrorKind::from_text(err),
+        root.map(Path::new),
+        None,
+        None,
+        0,
+    ));
+}
+
 /// Index a real folder into the local index.
 #[tauri::command(rename = "indexFolder")]
 async fn index_folder(
@@ -76,7 +91,16 @@ async fn index_folder(
     root: String,
 ) -> Result<IndexSummary, String> {
     let state = state.inner().clone();
-    run_blocking(move || state.index_folder(&root)).await
+    let logged_root = root.clone();
+    let result = run_blocking(move || state.index_folder(&root)).await;
+    if result.is_err() {
+        log_ipc(
+            "index_folder",
+            Some(&logged_root),
+            result.as_ref().err().unwrap(),
+        );
+    }
+    result
 }
 
 /// Search indexed files.
@@ -87,7 +111,11 @@ async fn search(
     kind: String,
 ) -> Result<Vec<IndexedFile>, String> {
     let state = state.inner().clone();
-    run_blocking(move || state.search(&query, &kind)).await
+    let result = run_blocking(move || state.search(&query, &kind)).await;
+    if result.is_err() {
+        log_ipc("search", None, result.as_ref().err().unwrap());
+    }
+    result
 }
 
 /// List all indexed files.
@@ -179,5 +207,42 @@ mod tests {
         let response = echo(String::new()).await;
         assert!(!response.ok);
         assert!(response.error.is_some());
+    }
+}
+
+#[cfg(test)]
+mod logging_tests {
+    use super::*;
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    struct Sink(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Sink {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("sink lock").extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn log_ipc_does_not_store_error_text() {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let _guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let sink = Arc::new(Mutex::new(Vec::new()));
+        navigate_core::logging::set_capture_sink(Box::new(Sink(sink.clone())));
+
+        log_ipc("search", None, "UNIQUE-IPC-MARKER search failed");
+
+        navigate_core::logging::clear_capture_sink();
+        let bytes = sink.lock().expect("sink bytes").clone();
+        let logs = String::from_utf8(bytes).expect("utf8 logs");
+        assert!(!logs.contains("UNIQUE-IPC-MARKER"), "leaked: {logs}");
+        assert!(logs.contains(r#""op":"ipc""#), "logs: {logs}");
+        assert!(logs.contains(r#""phase":"search""#), "logs: {logs}");
+        assert!(logs.contains(r#""error":"other""#), "logs: {logs}");
     }
 }

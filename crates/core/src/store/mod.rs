@@ -1,10 +1,11 @@
 //! SQLite store for the index.
 
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::logging::{self, ErrorKind};
 use crate::query::{Query, QueryPart};
 
 pub const SCHEMA_VERSION: i32 = 2;
@@ -49,6 +50,25 @@ const MIGRATION_0002: &str = include_str!("../../migrations/0002_indexes.sql");
 /// index; an existing database is migrated to [`SCHEMA_VERSION`] if it is
 /// behind.
 pub fn open(path: &Path) -> rusqlite::Result<Store> {
+    let started = Instant::now();
+    match open_inner(path) {
+        Ok(store) => Ok(store),
+        Err(err) => {
+            logging::emit(&logging::failure(
+                "store",
+                "open",
+                ErrorKind::from_rusqlite(&err),
+                Some(path),
+                None,
+                None,
+                started.elapsed().as_millis() as u64,
+            ));
+            Err(err)
+        }
+    }
+}
+
+fn open_inner(path: &Path) -> rusqlite::Result<Store> {
     let conn = Connection::open(path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -71,6 +91,25 @@ impl Store {
     /// is a no-op, so repeated scans and repeated watcher events converge.
     /// `indexed_at` is Unix milliseconds and changes only on a real change.
     pub fn upsert_file(&self, record: &FileRecord) -> rusqlite::Result<()> {
+        let started = Instant::now();
+        match self.upsert_file_inner(record) {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                logging::emit(&logging::failure(
+                    "store",
+                    "upsert",
+                    ErrorKind::from_rusqlite(&err),
+                    None,
+                    Some(Path::new(&record.path)),
+                    None,
+                    started.elapsed().as_millis() as u64,
+                ));
+                Err(err)
+            }
+        }
+    }
+
+    fn upsert_file_inner(&self, record: &FileRecord) -> rusqlite::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         let existing = tx
             .query_row(
@@ -146,6 +185,16 @@ impl Store {
             ],
         )?;
 
+        if !record.content_indexed && indexed_text.is_some() {
+            logging::emit(&logging::guard(
+                "store",
+                "content_guard",
+                None,
+                Some(Path::new(&record.path)),
+                0,
+            ));
+        }
+
         if record.content_indexed {
             tx.execute(
                 "INSERT INTO texts(path, content, extract_version) \
@@ -183,6 +232,25 @@ impl Store {
 
     /// Delete one file and its text and FTS rows. Missing paths are a no-op.
     pub fn remove_file(&self, path: &str) -> rusqlite::Result<()> {
+        let started = Instant::now();
+        match self.remove_file_inner(path) {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                logging::emit(&logging::failure(
+                    "store",
+                    "remove",
+                    ErrorKind::from_rusqlite(&err),
+                    None,
+                    Some(Path::new(path)),
+                    None,
+                    started.elapsed().as_millis() as u64,
+                ));
+                Err(err)
+            }
+        }
+    }
+
+    fn remove_file_inner(&self, path: &str) -> rusqlite::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM texts WHERE path = ?1", params![path])?;
         tx.execute("DELETE FROM files WHERE path = ?1", params![path])?;
@@ -400,7 +468,8 @@ fn parse_size_spec(spec: &str) -> Option<(String, i64)> {
         _ => return None,
     };
     let value: i64 = digits.parse().ok()?;
-    Some((op.to_string(), value * multiplier))
+    let bytes = value.checked_mul(multiplier)?;
+    Some((op.to_string(), bytes))
 }
 
 fn parse_date_spec(spec: &str) -> Option<(String, i64)> {
@@ -428,8 +497,13 @@ fn parse_date_spec(spec: &str) -> Option<(String, i64)> {
     let yoe = y - era * 400;
     let doy = (153 * m + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146097 + doe - 719468;
-    let ns = days * 86_400_000_000_000;
+    let days = era
+        .checked_mul(146_097)
+        .and_then(|value| value.checked_add(doe))
+        .and_then(|value| value.checked_sub(719_468))?;
+    // The index stores nanoseconds since the UNIX epoch in i64. Dates outside
+    // the supported range must not wrap or panic; the filter is skipped.
+    let ns = days.checked_mul(86_400_000_000_000)?;
     Some((op.to_string(), ns))
 }
 
