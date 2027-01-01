@@ -302,7 +302,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Dependencies: Task 19
   - Files: `crates/core/fuzz/`, `crates/core/tests/fuzz_corpus.rs`, `crates/core/tests/error_paths.rs`, logging module, `docs/task30a-plan.md`, `docs/error-path-audit.md`.
   - Scope: Medium.
-  - Status: In progress. Plan/audit/ADR written; delegated implementation in progress. Plan recorded in `docs/task30a-plan.md`; audit matrix in `docs/error-path-audit.md`; 30b boundary in `docs/adr/0005-task30b-refactor.md`.
+  - Status: Complete (merged 2027-01-02 as PR #149, `b56775c`; plan/audit/ADR in `docs/task30a-plan.md`, `docs/error-path-audit.md`, `docs/adr/0005-task30b-refactor.md`).
 
 - [ ] Task 30b: Fix audited P0/P1 findings with a production refactor plan and ADR
   - Description: Implement the 30b/ADR decisions from `docs/adr/0005-task30b-refactor.md`: content policy, fingerprint key/reindex, reconcile/resume/queue semantics, migration/open, IPC result/display-path contract, organizer concurrency, checkpoint schema, and `Store::connection` routing. Requires caller/test inventory, migration/reindex parity, and test updates.
