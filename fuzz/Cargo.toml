@@ -1,0 +1,27 @@
+[package]
+name = "navigate-fuzz"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The fuzz crate is its own workspace so `cargo fuzz` works from `fuzz/`.
+[workspace]
+
+[dependencies]
+navigate-core = { path = "../crates/core" }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "query_parse"
+path = "fuzz_targets/query_parse.rs"
+
+[[bin]]
+name = "fingerprint"
+path = "fuzz_targets/fingerprint.rs"
+
+[[bin]]
+name = "search"
+path = "fuzz_targets/search.rs"
+
+[package.metadata]
+cargo-fuzz = true

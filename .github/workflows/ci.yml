@@ -41,15 +41,34 @@ jobs:
         run: cargo fmt --all --check
       - name: clippy
         if: hashFiles('crates/**/Cargo.toml') != ''
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: test
         if: hashFiles('crates/**/Cargo.toml') != ''
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
       - name: perf gate
         if: hashFiles('crates/**/Cargo.toml') != ''
         run: |
           cargo test --test perf --locked -- --ignored
           cargo test --test perf --locked -- --ignored
+
+  fuzz:
+    name: fuzz smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+      - name: install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: replay corpus
+        run: cargo test -p navigate-core --test fuzz_corpus --locked
+      - name: fuzz smoke 60s per target (parallel, ASan)
+        run: bash fuzz/run_acceptance.sh 60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
 
   frontend:
     name: react frontend
