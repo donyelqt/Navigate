@@ -227,6 +227,30 @@ impl Store {
         Ok((records, has_more))
     }
 
+    /// Query files that match an FTS5 expression and the parsed filters.
+    ///
+    /// The match expression is bound as a parameter, never concatenated into
+    /// SQL. Terms and phrases are handled by FTS5; `type:`, `size:`, and
+    /// `date:` filters remain SQL predicates. Rows are ordered by path.
+    pub fn query_matching(
+        &self,
+        query: &Query,
+        match_expr: &str,
+    ) -> rusqlite::Result<Vec<FileRecord>> {
+        let mut sql = String::from(
+            "SELECT f.path, f.name, f.ext, f.size_bytes, f.mtime_ns, f.kind, \
+             f.content_indexed, f.extract_version, f.status, f.indexed_at, \
+             t.content \
+             FROM files AS f LEFT JOIN texts AS t ON t.path = f.path \
+             WHERE f.path IN (SELECT path FROM files_fts WHERE files_fts MATCH ?1)",
+        );
+        append_filters(&mut sql, query);
+        sql.push_str(" ORDER BY f.path");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![match_expr], record_from_row)?;
+        rows.collect()
+    }
+
     /// Query the newest `limit` files by mtime, with their content.
     pub fn query_newest(&self, limit: usize) -> rusqlite::Result<Vec<FileRecord>> {
         let sql = String::from(
@@ -251,6 +275,12 @@ fn filter_sql(query: &Query) -> rusqlite::Result<String> {
          FROM files AS f LEFT JOIN texts AS t ON t.path = f.path \
          WHERE 1=1",
     );
+    append_filters(&mut sql, query);
+    sql.push_str(" ORDER BY f.path");
+    Ok(sql)
+}
+
+fn append_filters(sql: &mut String, query: &Query) {
     for part in &query.parts {
         match part {
             QueryPart::Type(ext) => {
@@ -270,8 +300,6 @@ fn filter_sql(query: &Query) -> rusqlite::Result<String> {
             _ => {}
         }
     }
-    sql.push_str(" ORDER BY f.path");
-    Ok(sql)
 }
 
 /// A persisted scan checkpoint for one root.
