@@ -1,4 +1,4 @@
-// Mock service stand-in; Task 27 adds the real contract test.
+// Mock-only UI test; real adapter parity is covered by the service contract test.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
