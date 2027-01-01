@@ -5,6 +5,7 @@
 
 pub mod change;
 pub mod fingerprint;
+pub mod logging;
 pub mod query;
 pub mod scan;
 pub mod score;

@@ -295,13 +295,22 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
 
 ## Phase 5 — Hardening and measurement
 
-- [ ] Task 30: Add parser fuzzing, a fixed seed corpus, and an error-path audit
-  - Description: Add `cargo-fuzz` for the query parser, a checked-in seed corpus, and an audit of scan/extraction/watcher failure paths.
-  - Acceptance: Fuzz runs clean for the agreed window; no panic or unbounded behavior on the corpus; error paths are handled and logged without leaking internal paths.
-  - Verify: Fuzz run for one hour; seed corpus review; error-path audit checklist; targeted regression tests for any found crash.
+- [x] Task 30a: Parser fuzzing, seed corpus, and error-path audit (audit-only)
+  - Description: Add `cargo-fuzz` for current pure seams (`query_parse` primary, UTF-8 `fingerprint`, fixed read-only seeded `search`), a checked-in seed corpus with replay, minimal redacted logging, and characterization/contract tests for the P0/P1 findings in `docs/error-path-audit.md`. Freeze current APIs and behavior; only fuzz-found crashes/hangs/OOM are fixed with regression tests. Semantic findings are characterized and tracked to 30b.
+  - Acceptance: No untracked crash, OOM, hang, or safety-invariant violation in the one-hour window; known semantic findings tracked with issue/seed/triage; corpus replay clean; leak tests pass; one-hour parallel run (three targets, 3600 s each, wall-clock one hour) with a recorded report.
+  - Verify: One-hour fuzz per target plus 60 s PR smoke; corpus replay; audit/leak tests; overflow-flagged tests; PR checks.
   - Dependencies: Task 19
-  - Files likely touched: `crates/core/fuzz/`, `crates/core/tests/fuzz_corpus.rs`, error-handling code
-  - Scope: Large
+  - Files: `crates/core/fuzz/`, `crates/core/tests/fuzz_corpus.rs`, `crates/core/tests/error_paths.rs`, logging module, `docs/task30a-plan.md`, `docs/error-path-audit.md`.
+  - Scope: Medium.
+  - Status: In progress. Plan/audit/ADR written; delegated implementation in progress. Plan recorded in `docs/task30a-plan.md`; audit matrix in `docs/error-path-audit.md`; 30b boundary in `docs/adr/0005-task30b-refactor.md`.
+
+- [ ] Task 30b: Fix audited P0/P1 findings with a production refactor plan and ADR
+  - Description: Implement the 30b/ADR decisions from `docs/adr/0005-task30b-refactor.md`: content policy, fingerprint key/reindex, reconcile/resume/queue semantics, migration/open, IPC result/display-path contract, organizer concurrency, checkpoint schema, and `Store::connection` routing. Requires caller/test inventory, migration/reindex parity, and test updates.
+  - Acceptance: Each finding fixed or explicitly deferred with an ADR; caller/test inventory complete; no regression; migration/reindex plan executed or explicitly blocked; updates the characterization tests that pinned current buggy behavior.
+  - Verify: 30a audit reruns clean; caller/test inventory diff; migration/reindex parity; PR checks; updated characterization tests.
+  - Dependencies: Task 30a.
+  - Files: core scan/sync/store/query/search/watch/change modules, organizer, migrations.
+  - Scope: Large.
   - Status: Not started.
 
 - [ ] Task 31: Measure startup budget, first-index progress honesty, and idle CPU over five minutes

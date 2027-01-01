@@ -3,8 +3,10 @@
 pub mod organizer;
 
 use serde::Serialize;
+use std::path::Path;
 use tauri::{Manager, State};
 
+use navigate_core::logging::{self, ErrorKind};
 use organizer::{IndexSummary, IndexedFile, OrganizerState, ProgressInfo, Settings, SettingsPatch};
 
 /// Maximum length accepted by the echo command input.
@@ -69,6 +71,32 @@ where
         .map_err(|_| "worker failed".to_string())?
 }
 
+/// Log an IPC failure with a typed kind and no input text.
+fn log_ipc(phase: &'static str, root: Option<&str>, err: &str) {
+    logging::emit(&logging::failure(
+        "ipc",
+        phase,
+        ErrorKind::from_text(err),
+        root.map(Path::new),
+        None,
+        None,
+        0,
+    ));
+}
+
+/// Run an IPC job and log a failure with a typed kind and no input text.
+async fn run_ipc<T, F>(phase: &'static str, root: Option<&str>, job: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    let result = run_blocking(job).await;
+    if let Err(err) = &result {
+        log_ipc(phase, root, err);
+    }
+    result
+}
+
 /// Index a real folder into the local index.
 #[tauri::command(rename = "indexFolder")]
 async fn index_folder(
@@ -76,7 +104,11 @@ async fn index_folder(
     root: String,
 ) -> Result<IndexSummary, String> {
     let state = state.inner().clone();
-    run_blocking(move || state.index_folder(&root)).await
+    let logged_root = root.clone();
+    run_ipc("index_folder", Some(&logged_root), move || {
+        state.index_folder(&root)
+    })
+    .await
 }
 
 /// Search indexed files.
@@ -87,21 +119,21 @@ async fn search(
     kind: String,
 ) -> Result<Vec<IndexedFile>, String> {
     let state = state.inner().clone();
-    run_blocking(move || state.search(&query, &kind)).await
+    run_ipc("search", None, move || state.search(&query, &kind)).await
 }
 
 /// List all indexed files.
 #[tauri::command]
 async fn list(state: State<'_, OrganizerState>) -> Result<Vec<IndexedFile>, String> {
     let state = state.inner().clone();
-    run_blocking(move || state.list()).await
+    run_ipc("list", None, move || state.list()).await
 }
 
 /// Read persisted settings.
 #[tauri::command(rename = "getSettings")]
 async fn get_settings(state: State<'_, OrganizerState>) -> Result<Settings, String> {
     let state = state.inner().clone();
-    run_blocking(move || state.get_settings()).await
+    run_ipc("get_settings", None, move || state.get_settings()).await
 }
 
 /// Persist a partial settings update.
@@ -111,28 +143,31 @@ async fn update_settings(
     settings: SettingsPatch,
 ) -> Result<Settings, String> {
     let state = state.inner().clone();
-    run_blocking(move || state.update_settings(settings)).await
+    run_ipc("update_settings", None, move || {
+        state.update_settings(settings)
+    })
+    .await
 }
 
 /// Read the current index progress.
 #[tauri::command(rename = "getProgress")]
 async fn get_progress(state: State<'_, OrganizerState>) -> Result<ProgressInfo, String> {
     let state = state.inner().clone();
-    run_blocking(move || state.get_progress()).await
+    run_ipc("get_progress", None, move || state.get_progress()).await
 }
 
 /// Open an indexed file with the operating system default action.
 #[tauri::command(rename = "openFile")]
 async fn open_file(state: State<'_, OrganizerState>, path: String) -> Result<(), String> {
     let state = state.inner().clone();
-    run_blocking(move || state.open_file(&path)).await
+    run_ipc("open_file", None, move || state.open_file(&path)).await
 }
 
 /// Reveal an indexed file in the operating system file manager.
 #[tauri::command(rename = "revealFile")]
 async fn reveal_file(state: State<'_, OrganizerState>, path: String) -> Result<(), String> {
     let state = state.inner().clone();
-    run_blocking(move || state.reveal_file(&path)).await
+    run_ipc("reveal_file", None, move || state.reveal_file(&path)).await
 }
 
 /// Start the Tauri shell.
@@ -179,5 +214,42 @@ mod tests {
         let response = echo(String::new()).await;
         assert!(!response.ok);
         assert!(response.error.is_some());
+    }
+}
+
+#[cfg(test)]
+mod logging_tests {
+    use super::*;
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    struct Sink(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Sink {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("sink lock").extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn log_ipc_does_not_store_error_text() {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let _guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let sink = Arc::new(Mutex::new(Vec::new()));
+        navigate_core::logging::set_capture_sink(Box::new(Sink(sink.clone())));
+
+        log_ipc("search", None, "UNIQUE-IPC-MARKER search failed");
+
+        navigate_core::logging::clear_capture_sink();
+        let bytes = sink.lock().expect("sink bytes").clone();
+        let logs = String::from_utf8(bytes).expect("utf8 logs");
+        assert!(!logs.contains("UNIQUE-IPC-MARKER"), "leaked: {logs}");
+        assert!(logs.contains(r#""op":"ipc""#), "logs: {logs}");
+        assert!(logs.contains(r#""phase":"search""#), "logs: {logs}");
+        assert!(logs.contains(r#""error":"other""#), "logs: {logs}");
     }
 }

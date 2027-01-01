@@ -4,11 +4,12 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Instant, UNIX_EPOCH};
 
 use rusqlite::{params, params_from_iter};
 
 use crate::fingerprint::fingerprint_key;
+use crate::logging::{self, ErrorKind};
 use crate::store::{FileRecord, Store};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +110,32 @@ pub fn scan_files(root: &Path, max_depth: usize) -> io::Result<Vec<PathBuf>> {
 }
 
 pub fn scan_options(options: &ScanOptions) -> io::Result<Vec<FileEntry>> {
+    let started = Instant::now();
+    match scan_options_inner(options) {
+        Ok(files) => Ok(files),
+        Err(err) => {
+            let phase = if err.kind() == io::ErrorKind::InvalidInput
+                && err.to_string() == "scan file limit exceeded"
+            {
+                "max_files"
+            } else {
+                "scan"
+            };
+            logging::emit(&logging::failure(
+                "scan",
+                phase,
+                ErrorKind::from_io(&err),
+                Some(&options.root),
+                None,
+                None,
+                started.elapsed().as_millis() as u64,
+            ));
+            Err(err)
+        }
+    }
+}
+
+fn scan_options_inner(options: &ScanOptions) -> io::Result<Vec<FileEntry>> {
     let meta = fs::symlink_metadata(&options.root)?;
     if meta.file_type().is_symlink() {
         return Err(io::Error::new(
@@ -229,6 +256,29 @@ fn upsert_entry(store: &Store, entry: &FileEntry) -> rusqlite::Result<()> {
 /// excluded from the scan are not in `entries`, so their rows are removed:
 /// exclusion prunes, it does not preserve.
 pub fn sync_scan(store: &Store, root: &Path, entries: &[FileEntry]) -> rusqlite::Result<SyncStats> {
+    let started = Instant::now();
+    match sync_scan_inner(store, root, entries) {
+        Ok(stats) => Ok(stats),
+        Err(err) => {
+            logging::emit(&logging::failure(
+                "sync",
+                "sync_scan",
+                ErrorKind::from_rusqlite(&err),
+                Some(root),
+                None,
+                None,
+                started.elapsed().as_millis() as u64,
+            ));
+            Err(err)
+        }
+    }
+}
+
+fn sync_scan_inner(
+    store: &Store,
+    root: &Path,
+    entries: &[FileEntry],
+) -> rusqlite::Result<SyncStats> {
     let root_key = fingerprint_key(&root.to_string_lossy());
     let known: HashSet<String> = entries
         .iter()
@@ -299,6 +349,30 @@ fn resume_from(entries: &[FileEntry], cursor: &str) -> Option<usize> {
 }
 
 pub fn sync_scan_resumable(
+    store: &Store,
+    root: &Path,
+    entries: &[FileEntry],
+    batch_size: usize,
+) -> rusqlite::Result<ResumeStats> {
+    let started = Instant::now();
+    match sync_scan_resumable_inner(store, root, entries, batch_size) {
+        Ok(stats) => Ok(stats),
+        Err(err) => {
+            logging::emit(&logging::failure(
+                "sync",
+                "sync_scan_resumable",
+                ErrorKind::from_rusqlite(&err),
+                Some(root),
+                None,
+                None,
+                started.elapsed().as_millis() as u64,
+            ));
+            Err(err)
+        }
+    }
+}
+
+fn sync_scan_resumable_inner(
     store: &Store,
     root: &Path,
     entries: &[FileEntry],

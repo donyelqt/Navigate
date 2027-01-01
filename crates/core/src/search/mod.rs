@@ -2,6 +2,7 @@
 
 use std::time::Instant;
 
+use crate::logging::{self, ErrorKind};
 use crate::query::{Query, QueryPart};
 use crate::score::order_records;
 use crate::store::{FileRecord, Store};
@@ -51,6 +52,30 @@ pub struct SearchResult {
 /// mtime, then path. When the query returns no records, a bounded typo
 /// fallback scans the 50 newest rows.
 pub fn search(query: &Query, store: &Store) -> rusqlite::Result<SearchResult> {
+    let started = Instant::now();
+    match search_inner(query, store) {
+        Ok(result) => Ok(result),
+        Err(err) => {
+            let (phase, kind) = if matches!(err, rusqlite::Error::InvalidParameterName(_)) {
+                ("build_match", ErrorKind::Invalid)
+            } else {
+                ("search", ErrorKind::from_rusqlite(&err))
+            };
+            logging::emit(&logging::failure(
+                "search",
+                phase,
+                kind,
+                None,
+                None,
+                None,
+                started.elapsed().as_millis() as u64,
+            ));
+            Err(err)
+        }
+    }
+}
+
+fn search_inner(query: &Query, store: &Store) -> rusqlite::Result<SearchResult> {
     let start = Instant::now();
     let match_expr = match_expression(query)?;
     let has_terms = !match_expr.is_empty();
@@ -86,6 +111,35 @@ pub fn search(query: &Query, store: &Store) -> rusqlite::Result<SearchResult> {
 /// the last match stays empty. `has_more` reports whether more rows exist
 /// beyond `offset + limit`.
 pub fn search_paged(
+    query: &Query,
+    store: &Store,
+    limit: usize,
+    offset: usize,
+) -> rusqlite::Result<SearchResult> {
+    let started = Instant::now();
+    match search_paged_inner(query, store, limit, offset) {
+        Ok(result) => Ok(result),
+        Err(err) => {
+            let (phase, kind) = if matches!(err, rusqlite::Error::InvalidParameterName(_)) {
+                ("build_match", ErrorKind::Invalid)
+            } else {
+                ("search_paged", ErrorKind::from_rusqlite(&err))
+            };
+            logging::emit(&logging::failure(
+                "search",
+                phase,
+                kind,
+                None,
+                None,
+                None,
+                started.elapsed().as_millis() as u64,
+            ));
+            Err(err)
+        }
+    }
+}
+
+fn search_paged_inner(
     query: &Query,
     store: &Store,
     limit: usize,

@@ -1,0 +1,1 @@
+type:pdf size:>10mb date:<2026-01-01 term
