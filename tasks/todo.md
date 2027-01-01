@@ -311,7 +311,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Dependencies: Task 30a.
   - Files: core scan/sync/store/query/search/watch/change modules, organizer, migrations.
   - Scope: Large.
-  - Status: Not started.
+  - Status: In progress. Unit 1 inventory and test matrix merged 2027-01-02 as PR #150, `597cc6b`; `docs/test-matrix.md` and `docs/decisions/30b.md` land the pin. Unit 2 waits on the operator's four calls (content policy, fingerprint key, IPC shape, reconcile wiring).
 
 - [ ] Task 31: Measure startup budget, first-index progress honesty, and idle CPU over five minutes
   - Description: Measure startup, first-index progress, and idle CPU on a recorded machine; verify progress does not claim completion before work is done.
