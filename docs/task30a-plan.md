@@ -126,8 +126,9 @@ overflow filter-skip after the crash fix (T13). None is asserted as correct.
   `TokenTooLong` in bounded time.
 - Smoke: 60s per target, three parallel, exit 0 (query_parse ~52.0M runs in
   61s pre-silence; post-silence logs are bounded). One-hour parallel result:
-  recorded in `fuzz/artifacts/summary.txt` and updated in the PR with
-  per-target execs/wall/exit codes and any artifacts.
+  3600 s/target, wall 3602 s, all exits 0, zero crash/OOM/timeout artifacts:
+  query_parse 3,147,723,131 runs, fingerprint 4,171,766,669, search 5,613,698.
+  No new findings; T01-T13 remain tracked (#148). See `fuzz/acceptance-1h.md`.
 - Toolchain limit: cargo-fuzz/ASan cannot link on this Windows/MSVC host
   (`STATUS_DLL_NOT_FOUND`, `LNK2001 __start___sancov_cntrs`). Local acceptance
   uses the same target sources and libFuzzer built with `/include:main`

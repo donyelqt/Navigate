@@ -73,6 +73,14 @@ or safety invariants get a regression test and a minimized seed under
 `corpus/<target>/findings/`; semantic findings get a seed plus triage in
 `docs/error-path-audit.md` and tracking issue #148.
 
+## Recorded one-hour acceptance (2027-01-01)
+
+Three targets, 3600 s each, wall 3602 s, all exit 0, zero crash/OOM/timeout
+artifacts: query_parse 3,147,723,131 runs; fingerprint 4,171,766,669; search
+5,613,698. No new findings; T01-T13 remain tracked in #148. The Windows runner
+uses direct libFuzzer (no coverage instrumentation); Linux CI uses cargo-fuzz +
+ASan. Full record: `acceptance-1h.md`.
+
 ## Toolchain / limits
 
 - Toolchain pinned by the CI/acceptance environment: stable 1.101.0 for tests,

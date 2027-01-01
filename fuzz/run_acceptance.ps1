@@ -65,7 +65,7 @@ foreach ($target in $targets) {
     $err = "$log.err"
     foreach ($candidate in @($log, $err)) {
         if (Test-Path $candidate) {
-            $line = Get-Content $candidate -Tail 50 | Select-String -Pattern "Done (\d+) runs in (\d+) seconds" | Select-Object -Last 1
+            $line = Get-Content $candidate -Tail 50 | Select-String -Pattern "Done (\d+) runs" | Select-Object -Last 1
             if ($line) { $exec = $line.Matches[0].Groups[1].Value; break }
         }
     }
@@ -77,6 +77,12 @@ $summary | ForEach-Object { Write-Output $_ }
 if ($wall -lt ($Seconds - 120)) {
     Write-Output "warning: wall clock materially below the requested window"
 }
-if ($processes.Count -gt 0 -and $processes | Where-Object { $_.ExitCode -ne 0 }) {
+$failed = $false
+for ($i = 0; $i -lt $processes.Count; $i++) {
+    if ($processes[$i].ExitCode -ne 0) {
+        $failed = $true
+    }
+}
+if ($failed) {
     exit 1
 }

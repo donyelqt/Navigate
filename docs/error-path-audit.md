@@ -43,6 +43,18 @@ Audit-only diff. Behavior frozen except a contained crash fix (checked i64 arith
 
 `logging.rs` renders fixed-schema JSONL with typed `ErrorKind`, hashed per-process path refs/op ids, counts and duration; no content/query/filter values/absolute/home paths/raw `Display`. `logging_leak.rs` uses unique markers and captures every failure event, asserts required fields/schema and absence of markers, and proves a failing sink does not change an operation result. Organizer and IPC map their string errors to typed kinds without storing the text. File/retention/support bundles remain 30b. `error_paths` prints diagnostic JSONL to stderr; that is test output, not a failure, and contains no markers.
 
+### One-hour acceptance (2027-01-01)
+
+Three targets ran in parallel for 3600 s each (wall 3602 s), all exit 0, with
+zero crash/OOM/timeout artifacts: query_parse 3,147,723,131 runs; fingerprint
+4,171,766,669; search 5,613,698. No new crash/hang/OOM/safety-invariant
+finding and no new semantic finding; T01-T13 remain tracked in #148. The
+per-target exits were 0; the runner's aggregate exit check/summary regex were
+fixed and validated by a 30 s smoke after the run. Local Windows/MSVC cannot
+link cargo-fuzz ASan/sancov, so this window uses the same target sources with
+libFuzzer (`-C link-arg=/include:main`, no coverage instrumentation); CI Linux
+uses cargo-fuzz + ASan. Full record: `fuzz/acceptance-1h.md`.
+
 ## Matrix
 
 | ID | P | Finding | 30a action | 30b action | Safe/partial policy to define | Log event |
