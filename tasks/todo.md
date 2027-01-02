@@ -353,14 +353,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
 
 ## Phase 6 — Packaging and release
 
-- [ ] Task 35: Add the unsigned NSIS installer, versioned build, release workflow, and SHA256SUMS
+- [x] Task 35: Add the unsigned NSIS installer, versioned build, release workflow, and SHA256SUMS
   - Description: Build the NSIS installer on tag `v*`, generate SHA256SUMS, and publish a GitHub Release with artifacts.
   - Acceptance: The workflow produces an installer and checksums; the installer is labeled unsigned; the checksum file covers the shipped artifacts; the release is associated with the tag.
   - Verify: Trigger a test tag or dry run where possible; inspect artifacts; run SHA256 verification on the build machine; document the clean-machine check separately.
   - Dependencies: Task 29 and a working desktop build from Task 25
   - Files likely touched: `.github/workflows/release.yml`, `app/src-tauri/...`, `docs/...`
   - Scope: Large
-  - Status: Not started.
+  - Status: Complete 2027-01-02 (PRs #209, #210, #211, #212). Tag `v0.1.0` built and published a release named "Navigate v0.1.0 (unsigned)" with `Navigate_0.1.0_x64-setup.exe` and `SHA256SUMS.txt`; downloaded installer SHA256 matched the checksum. Clean-VM install remains Task 36.
 
 - [ ] Task 36: Test clean-VM install, upgrade from the previous version, and uninstall behavior
   - Description: Install on a clean VM, upgrade from the prior release, and uninstall; record what happens to the data directory.
