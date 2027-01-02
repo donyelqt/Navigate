@@ -345,6 +345,7 @@ fn checkpoint_roundtrips_and_is_clearable() {
     assert!(!stored.complete);
     assert_eq!(stored.batch_size, 2);
     assert!(stored.updated_at > 0);
+    assert_eq!(legacy_cursor(&store, "root"), "2\u{1f}abcd");
 
     store
         .save_checkpoint(&checkpoint("root", 3, "beef", true, 4))
@@ -354,12 +355,24 @@ fn checkpoint_roundtrips_and_is_clearable() {
     assert_eq!(stored.prefix_fingerprint, "beef");
     assert!(stored.complete);
     assert_eq!(stored.batch_size, 4);
+    assert_eq!(legacy_cursor(&store, "root"), "3\u{1f}beef");
 
     store.clear_checkpoint("root").expect("clear");
     assert!(store
         .get_checkpoint("root")
         .expect("get after clear")
         .is_none());
+}
+
+fn legacy_cursor(store: &Store, root: &str) -> String {
+    store
+        .connection()
+        .query_row(
+            "SELECT cursor FROM checkpoint WHERE root = ?1",
+            [root],
+            |row| row.get(0),
+        )
+        .expect("read legacy cursor")
 }
 
 fn checkpoint(

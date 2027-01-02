@@ -664,7 +664,44 @@ fn resumable_scan_restarts_when_the_prefix_changed() {
 }
 
 #[test]
-fn resumable_scan_restarts_on_a_malformed_cursor() {
+fn resumable_scan_restarts_on_a_malformed_checkpoint() {
+    let cases = [
+        ("zero committed", 0usize, ""),
+        ("mismatched fingerprint", 1, "deadbeef"),
+        ("committed past the end", 3, "deadbeef"),
+    ];
+    for (label, committed, prefix_fingerprint) in cases {
+        let dir = TempDir::new().expect("temp dir");
+        let root = dir.path().join("files");
+        fs::create_dir(&root).expect("mkdir");
+        write(root.join("a.txt"), "a");
+        write(root.join("b.rs"), "b");
+
+        let options = ScanOptions::new(root.clone(), 5, 100);
+        let store = open(&dir.path().join("index.db")).expect("open");
+        let entries = scan_options(&options).expect("scan");
+
+        let root_key = fingerprint_key(&root.to_string_lossy());
+        store
+            .save_checkpoint(&Checkpoint {
+                root: root_key.clone(),
+                committed,
+                prefix_fingerprint: prefix_fingerprint.to_string(),
+                complete: false,
+                batch_size: 1,
+                updated_at: 0,
+            })
+            .expect("save");
+
+        let stats = sync_scan_resumable(&store, &root, &entries, 1).expect(label);
+
+        assert_eq!(stats.resumed_from, 0, "{label}");
+        assert_eq!(stats.upserts, 2, "{label}");
+    }
+}
+
+#[test]
+fn resumable_scan_restarts_on_a_legacy_malformed_cursor() {
     let dir = TempDir::new().expect("temp dir");
     let root = dir.path().join("files");
     fs::create_dir(&root).expect("mkdir");
@@ -677,15 +714,19 @@ fn resumable_scan_restarts_on_a_malformed_cursor() {
 
     let root_key = fingerprint_key(&root.to_string_lossy());
     store
-        .save_checkpoint(&Checkpoint {
-            root: root_key.clone(),
-            committed: 1,
-            prefix_fingerprint: "deadbeef".to_string(),
-            complete: false,
-            batch_size: 1,
-            updated_at: 0,
-        })
-        .expect("save");
+        .connection()
+        .execute(
+            "INSERT INTO checkpoint(root, cursor, updated_at) VALUES (?1, ?2, 0)",
+            params![root_key, "not-a-cursor"],
+        )
+        .expect("insert legacy checkpoint");
+
+    let stored = store
+        .get_checkpoint(&root_key)
+        .expect("get")
+        .expect("present");
+    assert_eq!(stored.committed, 0);
+    assert_eq!(stored.prefix_fingerprint, "");
 
     let stats = sync_scan_resumable(&store, &root, &entries, 1).expect("restart");
 

@@ -415,6 +415,11 @@ fn entries_fingerprint(entries: &[FileEntry]) -> u64 {
     hash
 }
 
+/// Build the checkpoint for the first `committed` entries.
+///
+/// # Panics
+///
+/// Panics when `committed` exceeds `entries.len()`.
 pub fn checkpoint_for(
     root: &str,
     entries: &[FileEntry],
@@ -718,6 +723,35 @@ mod scope_tests {
 
     fn sync_complete(store: &Store, root: &Path, entries: &[FileEntry]) {
         sync_scan_complete(store, root, entries, true).expect("complete sync");
+    }
+
+    #[test]
+    fn indexed_at_lookup_reads_every_chunk() {
+        let (_dir, store) = open_store();
+        let paths: HashSet<String> = (0..INDEXED_AT_CHUNK * 2 + 5)
+            .map(|index| format!("/bulk/f{index:05}.txt"))
+            .collect();
+        {
+            let tx = store.connection().unchecked_transaction().expect("tx");
+            {
+                let mut statement = tx
+                    .prepare(
+                        "INSERT INTO files(path, name, ext, size_bytes, mtime_ns, kind, \
+                         content_indexed, extract_version, status, indexed_at) \
+                         VALUES (?1, ?2, 'txt', 0, 0, 'text', 0, 0, 'indexed', 0)",
+                    )
+                    .expect("prepare insert");
+                for path in &paths {
+                    statement
+                        .execute(params![path, path])
+                        .expect("insert bulk path");
+                }
+            }
+            tx.commit().expect("commit seed");
+        }
+
+        let map = indexed_at_map(&store, &paths).expect("chunked lookup");
+        assert_eq!(map.len(), paths.len());
     }
 
     #[test]

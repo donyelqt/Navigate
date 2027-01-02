@@ -721,8 +721,10 @@ fn append_filters(sql: &mut String, query: &Query) {
 /// `batch_size` is the batch that produced the row. `updated_at` is Unix
 /// milliseconds and is stamped by [`Store::save_checkpoint`]. The table also
 /// keeps a legacy `cursor` column for old-binary compatibility; new code
-/// reads the structured fields. The row is replaced, not appended, so a root
-/// has at most one checkpoint.
+/// reads the structured fields. Compatibility is one-way: a row written only
+/// by an old binary leaves the structured fields at their defaults, so new
+/// code starts a cold scan instead of resuming. The row is replaced, not
+/// appended, so a root has at most one checkpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Checkpoint {
     pub root: String,
@@ -1644,6 +1646,11 @@ mod checkpoint_migration_tests {
                 params!["/root", "2\u{1f}abcd", 1],
             )
             .expect("insert legacy checkpoint");
+            conn.execute(
+                "INSERT INTO checkpoint(root, cursor, updated_at) VALUES (?1, ?2, ?3)",
+                params!["/bad-root", "not-a-cursor", 2],
+            )
+            .expect("insert malformed legacy checkpoint");
         }
 
         let store = open(&db).expect("open migrated");
@@ -1675,5 +1682,16 @@ mod checkpoint_migration_tests {
         assert_eq!(fingerprint, "abcd");
         assert_eq!(complete, 0);
         assert_eq!(batch_size, 0);
+
+        let (committed, fingerprint): (i64, String) = store
+            .connection()
+            .query_row(
+                "SELECT committed, prefix_fingerprint FROM checkpoint WHERE root = ?1",
+                params!["/bad-root"],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read malformed legacy checkpoint");
+        assert_eq!(committed, 0);
+        assert_eq!(fingerprint, "");
     }
 }
