@@ -20,11 +20,11 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: app/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: build frontend
-        run: pnpm -C app install --frozen-lockfile && pnpm -C app build
+        run: pnpm install --frozen-lockfile && pnpm --filter navigate-app build
       - name: install tauri cli
         run: cargo install tauri-cli --version "^2" --locked
       - name: build installer
