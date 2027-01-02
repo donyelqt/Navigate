@@ -68,8 +68,8 @@ export default function EditorialVariant() {
         <div>
           <h2>targets, honestly labeled</h2>
           <p>
-            these are design goals. measured numbers replace them one by one,
-            with hardware and methodology, or they stay targets forever.
+            these are design goals. measured rows are marked measured and link
+            to the hardware and methodology; the rest stay targets.
           </p>
           <table className="ledger">
             <tbody>
@@ -87,7 +87,12 @@ export default function EditorialVariant() {
               </tr>
               <tr>
                 <td>idle cpu</td>
-                <td>zero</td>
+                <td>
+                  measured: 0.047 s desktop CPU over 5 min{" "}
+                  <a href="https://github.com/donyelqt/Navigate/blob/main/docs/PERFORMANCE.md">
+                    method
+                  </a>
+                </td>
               </tr>
               <tr>
                 <td>download section today</td>
