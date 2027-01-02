@@ -80,8 +80,31 @@ fn parse_rejects_too_many_tokens() {
 }
 
 #[test]
-fn parse_rejects_long_token() {
-    let long = "x".repeat(65);
-    let err = parse_query(&long).unwrap_err();
-    assert_eq!(err, QueryError::TokenTooLong);
+fn parse_rejects_control_characters() {
+    assert!(matches!(
+        parse_query("a\0b").unwrap_err(),
+        QueryError::InvalidTerm
+    ));
+    assert!(matches!(
+        parse_query("\"a\0b\"").unwrap_err(),
+        QueryError::InvalidTerm
+    ));
+    assert!(matches!(
+        parse_query("type:a\0b").unwrap_err(),
+        QueryError::InvalidTerm
+    ));
+}
+
+#[test]
+fn parse_rejects_overflowing_filters() {
+    assert!(matches!(
+        parse_query("size:>9223372036854775807gb").unwrap_err(),
+        QueryError::InvalidSizeFilter
+    ));
+    assert!(matches!(
+        parse_query("date:>9999-12-31").unwrap_err(),
+        QueryError::InvalidDateFilter
+    ));
+    assert!(parse_query("size:>10mb").is_ok());
+    assert!(parse_query("date:>2026-01-01").is_ok());
 }

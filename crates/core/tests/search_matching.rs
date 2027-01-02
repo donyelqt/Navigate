@@ -119,6 +119,37 @@ fn paged_search_empty_page_reports_guidance() {
 }
 
 #[test]
+fn paged_search_applies_typo_limit_and_offset() {
+    let dir = TempDir::new().expect("temp dir");
+    let store = open(&dir.path().join("index.db")).expect("open store");
+    for entry in [
+        {
+            let mut entry = record("/data/abe.exe", "abe", None, 300);
+            entry.ext = Some("exe".to_string());
+            entry
+        },
+        {
+            let mut entry = record("/data/abb.exe", "abb", None, 200);
+            entry.ext = Some("exe".to_string());
+            entry
+        },
+    ] {
+        store.upsert_file(&entry).expect("upsert");
+    }
+
+    let parsed = parse_query("type:exe ab").expect("parse query");
+    let first = search_paged(&parsed, &store, 1, 0).expect("first page");
+    assert_eq!(first.records.len(), 1);
+    assert_eq!(first.records[0].path, "/data/abe.exe");
+    assert!(first.has_more);
+
+    let second = search_paged(&parsed, &store, 1, 1).expect("second page");
+    assert_eq!(second.records.len(), 1);
+    assert_eq!(second.records[0].path, "/data/abb.exe");
+    assert!(!second.has_more);
+}
+
+#[test]
 fn paged_search_offset_past_end_returns_empty_without_fallback() {
     let (_dir, store) = setup();
     let parsed = parse_query("quarterly").expect("parse query");
@@ -134,7 +165,7 @@ fn paged_search_zero_limit_returns_empty_page_without_fallback() {
     let parsed = parse_query("quarterly").expect("parse query");
     let result = search_paged(&parsed, &store, 0, 0).expect("zero limit page");
     assert!(result.records.is_empty());
-    assert!(result.has_more);
+    assert!(!result.has_more);
     assert_eq!(result.guidance, None);
 }
 

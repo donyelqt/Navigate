@@ -1,7 +1,7 @@
 //! Bounded typo fallback for search terms.
 
 use crate::query::{Query, QueryPart};
-use crate::store::FileRecord;
+use crate::store::{record_matches_filters, FileRecord};
 
 /// Maximum edit distance for a term to count as a typo match.
 pub const MAX_TYPO_DISTANCE: usize = 1;
@@ -44,6 +44,9 @@ pub fn find_close_matches(query: &Query, records: &[FileRecord]) -> Vec<FileReco
     }
     let mut out = Vec::new();
     for r in records {
+        if !record_matches_filters(r, query) {
+            continue;
+        }
         let mut matched = false;
         for t in &terms {
             if close(&r.name, t, MAX_TYPO_DISTANCE)

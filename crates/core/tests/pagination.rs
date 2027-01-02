@@ -98,12 +98,12 @@ fn query_paged_offset_beyond_returns_empty() {
 }
 
 #[test]
-fn query_paged_zero_limit_reports_has_more() {
+fn query_paged_zero_limit_returns_empty_without_has_more() {
     let (_dir, store) = setup();
     let q = parse_query("type:pdf").expect("parse query");
     let (records, has_more) = store.query_paged(&q, 0, 0).expect("query_paged");
     assert!(records.is_empty());
-    assert!(has_more);
+    assert!(!has_more);
 }
 
 #[test]

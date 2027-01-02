@@ -2,7 +2,7 @@
 
 use navigate_core::query::parse_query;
 use navigate_core::search::search;
-use navigate_core::store::{open, FileRecord, Store};
+use navigate_core::store::{open, FileRecord, Store, MAX_NEWEST_LIMIT};
 use navigate_core::typo::{close, find_close_matches, levenshtein};
 use tempfile::TempDir;
 
@@ -95,17 +95,50 @@ fn query_newest_caps_at_limit() {
 }
 
 #[test]
+fn query_newest_caps_huge_limit() {
+    let records: Vec<_> = (0..MAX_NEWEST_LIMIT + 5)
+        .map(|index| {
+            record(
+                &format!("/d/{index:04}.txt"),
+                &format!("{index:04}.txt"),
+                Some("txt"),
+                1,
+                index as i64,
+            )
+        })
+        .collect();
+    let (_dir, store) = setup_with(records);
+    let got = store.query_newest(usize::MAX).expect("query_newest max");
+    assert_eq!(got.len(), MAX_NEWEST_LIMIT);
+    assert_eq!(got[0].mtime_ns, (MAX_NEWEST_LIMIT + 4) as i64);
+}
+
+#[test]
 fn search_falls_back_to_typo_matches() {
     let records = vec![
         record("/data/zzz.pdf", "zzz.pdf", Some("pdf"), 100, 100),
+        record("/data/abe", "abe", Some("exe"), 5, 300),
         record("/data/ab", "ab", None, 5, 200),
     ];
     let (_dir, store) = setup_with(records);
     let q = parse_query("type:exe ab").expect("parse query");
     let res = search(&q, &store).expect("search");
     assert_eq!(res.records.len(), 1);
-    assert_eq!(res.records[0].name, "ab");
+    assert_eq!(res.records[0].name, "abe");
     assert!(res.guidance.is_none());
+}
+
+#[test]
+fn search_typo_fallback_applies_type_filters() {
+    let records = vec![
+        record("/data/zzz.pdf", "zzz.pdf", Some("pdf"), 100, 100),
+        record("/data/ab", "ab", None, 5, 200),
+    ];
+    let (_dir, store) = setup_with(records);
+    let q = parse_query("type:pdf ab").expect("parse query");
+    let res = search(&q, &store).expect("search");
+    assert!(res.records.is_empty());
+    assert!(res.guidance.is_some());
 }
 
 #[test]
