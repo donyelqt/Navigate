@@ -1,0 +1,63 @@
+name: installer check
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to verify
+        required: true
+        default: v0.1.0
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    name: clean windows installer check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: download release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ inputs.tag }}" --dir release-assets
+      - name: verify checksum
+        shell: pwsh
+        run: |
+          $dir = "release-assets"
+          $lines = Get-Content (Join-Path $dir "SHA256SUMS.txt")
+          if (-not $lines) { throw "empty SHA256SUMS.txt" }
+          foreach ($line in $lines) {
+            if ($line -notmatch '^([0-9a-f]{64})\s+(.+)$') {
+              throw "invalid checksum line: $line"
+            }
+            $expected = $matches[1]
+            $name = $matches[2].Trim()
+            $file = Join-Path $dir $name
+            if (-not (Test-Path $file)) { throw "missing artifact: $name" }
+            $actual = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $expected) { throw "checksum mismatch: $name" }
+          }
+      - name: install silently
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem release-assets -Filter *-setup.exe | Select-Object -First 1
+          if (-not $exe) { throw "no installer found" }
+          $proc = Start-Process $exe.FullName -ArgumentList "/S" -PassThru -Wait
+          if ($proc.ExitCode -ne 0) { throw "installer exit $($proc.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA "Navigate"
+          if (-not (Test-Path (Join-Path $dir "navigate-desktop.exe"))) {
+            throw "navigate-desktop.exe not installed"
+          }
+          if (-not (Test-Path (Join-Path $dir "uninstall.exe"))) {
+            throw "uninstaller not installed"
+          }
+      - name: uninstall silently
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA "Navigate"
+          $proc = Start-Process (Join-Path $dir "uninstall.exe") -ArgumentList "/S" -PassThru -Wait
+          if ($proc.ExitCode -ne 0) { throw "uninstaller exit $($proc.ExitCode)" }
+          Start-Sleep -Seconds 3
+          if (Test-Path $dir) { throw "install dir remains after uninstall" }
