@@ -526,13 +526,14 @@ fn f05_resumable_33k_paths_survives_chunked_lookups() {
 
     let root_key = fingerprint_key(&root.to_string_lossy());
     store
-        .save_checkpoint(&checkpoint_for(&root_key, &entries, 16_500, 100))
+        .save_checkpoint(&checkpoint_for(&root_key, &entries, 33_000, 100))
         .expect("save checkpoint");
 
     // indexed_at_map must chunk the IN lists instead of one 33k-variable
-    // statement, which exceeds SQLite's variable limit.
+    // statement, which exceeds SQLite's variable limit. Resuming at the end
+    // keeps this test about the bulk lookups, not 33k per-row commits.
     let stats = sync_scan_resumable(&store, &root, &entries, 100).expect("resumable scan");
-    assert_eq!(stats.resumed_from, 16_500);
+    assert_eq!(stats.resumed_from, 33_000);
     assert_eq!(stats.entries, 33_000);
 }
 
