@@ -8,6 +8,33 @@ Status: audit-only checklist for 30a; fixes/refactors belong to 30b/ADR.
 
 Audit-only diff. Behavior frozen except a contained crash fix (checked i64 arithmetic in size/date filter parsing, found by corpus replay) and additive redacted logging. No semantic finding below is asserted as correct. Tracked findings with seeds/triage: issue #148 (T01-T13).
 
+### 30b implementation results (2027-01-02)
+
+Fixes land one file per PR, each with a fresh verifier and green CI, then squash
+merge. Characterization tests that pinned old buggy behavior were removed or
+ignored by prep PRs #179-#182; the re-enabled regressions are PRs #187 and #188.
+
+- T01 control characters: `parse_query` rejects NUL/control chars before FTS5
+  (PR #183). T13 i64 overflow and impossible dates (including leap years) are
+  rejected instead of skipped. The old `f06_overflow...` and NUL characterizations
+  were removed in prep #179/#180-#182.
+- T02 typo fallback filters: the fallback applies type/size/date via the same
+  predicate as SQL (PR #185); `typo.rs:98` characterization removed, regression
+  re-enabled in #187.
+- T03 zero limit and typo pagination: store zero limit returns empty with
+  `has_more: false` (PR #184), and search short-circuits zero limit before the
+  term branch and paginates fallback results (PR #186). Prep #181 removed the old
+  characterization; #188 re-enables the e2e regression.
+- T04 `query_newest` cap: clamps to `MAX_NEWEST_LIMIT` (1000) instead of casting
+  `usize::MAX` to `-1` (PR #184); the old `unbounded_currently` test was removed.
+- Parser/store helper duplication: store now uses `query::parse_size_spec` and
+  `parse_date_spec`, and `append_filters` errors instead of skipping, so a direct
+  `Query` no longer silently drops a filter. This remains a follow-up in the
+  store PR #184 review; `parse_query` is the documented entry point.
+- Deferred or open: T05 content-loading metadata-only path (needs the D5/D3
+  operator call), T10 organizer/IPC pagination and kind mapping (blocked by D5),
+  and parts of T11/T12. See `docs/decisions/30b.md` and the matrix "Known gaps".
+
 ### Test mapping
 
 | Finding | 30a tests / evidence | Notes |
