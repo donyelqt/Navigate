@@ -764,24 +764,6 @@ fn f07_filter_and_page_results_load_content_unbounded() {
 }
 
 #[test]
-fn f07_query_newest_with_max_usize_is_unbounded_currently() {
-    let (_dir, _root, store) = setup_root();
-    upsert_all(
-        &store,
-        &[
-            record("/data/1.txt", Some("txt"), 1, 1, None),
-            record("/data/2.txt", Some("txt"), 1, 2, None),
-            record("/data/3.txt", Some("txt"), 1, 3, None),
-        ],
-    );
-
-    // Current behavior: `usize::MAX as i64` is -1, which SQLite treats as no
-    // limit. 30b must clamp/reject unbounded limits.
-    let newest = store.query_newest(usize::MAX).expect("query_newest max");
-    assert_eq!(newest.len(), 3);
-}
-
-#[test]
 fn f07_search_paged_pages_do_not_overlap_and_past_end_is_empty() {
     let (_dir, _root, store) = setup_root();
     let records: Vec<FileRecord> = (0..10)
