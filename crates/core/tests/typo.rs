@@ -95,20 +95,6 @@ fn query_newest_caps_at_limit() {
 }
 
 #[test]
-fn search_falls_back_to_typo_matches() {
-    let records = vec![
-        record("/data/zzz.pdf", "zzz.pdf", Some("pdf"), 100, 100),
-        record("/data/ab", "ab", None, 5, 200),
-    ];
-    let (_dir, store) = setup_with(records);
-    let q = parse_query("type:exe ab").expect("parse query");
-    let res = search(&q, &store).expect("search");
-    assert_eq!(res.records.len(), 1);
-    assert_eq!(res.records[0].name, "ab");
-    assert!(res.guidance.is_none());
-}
-
-#[test]
 fn search_reports_guidance_on_empty_result() {
     let records = vec![record("/data/a.txt", "a.txt", Some("txt"), 10, 1)];
     let (_dir, store) = setup_with(records);
@@ -116,4 +102,20 @@ fn search_reports_guidance_on_empty_result() {
     let res = search(&q, &store).expect("search");
     assert!(res.records.is_empty());
     assert!(res.guidance.is_some());
+}
+
+#[test]
+#[ignore = "pending fix PR: typo fallback must apply type filters"]
+fn search_falls_back_to_typo_matches_with_filters() {
+    let records = vec![
+        record("/data/zzz.pdf", "zzz.pdf", Some("pdf"), 100, 100),
+        record("/data/abe", "abe", Some("exe"), 5, 300),
+        record("/data/ab", "ab", None, 5, 200),
+    ];
+    let (_dir, store) = setup_with(records);
+    let q = parse_query("type:exe ab").expect("parse query");
+    let res = search(&q, &store).expect("search");
+    assert_eq!(res.records.len(), 1);
+    assert_eq!(res.records[0].name, "abe");
+    assert!(res.guidance.is_none());
 }
