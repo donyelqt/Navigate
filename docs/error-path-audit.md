@@ -17,14 +17,15 @@ ignored by prep PRs #179-#182; the re-enabled regressions are PRs #187, #188, an
 - T01 control characters: `parse_query` rejects NUL/control chars before FTS5
   (PR #183). T13 i64 overflow and impossible dates (including leap years) are
   rejected instead of skipped. The old `f06_overflow...` and NUL characterizations
-  were removed in prep #179/#180-#182.
+  were removed in prep #179.
 - T02 typo fallback filters: the fallback applies type/size/date via the same
   predicate as SQL (PR #185); `typo.rs:98` characterization removed, regression
   re-enabled in #187.
 - T03 zero limit and typo pagination: store zero limit returns empty with
   `has_more: false` (PR #184), and search short-circuits zero limit before the
-  term branch and paginates fallback results (PR #186). Prep #181 removed the old
-  characterization; #188 re-enables the e2e regression.
+  term branch and paginates fallback results (PR #186). Prep #180 ignored the
+  store pagination regression re-enabled in #188; prep #181 ignored the search
+  zero-limit regression re-enabled in #196.
 - T04 `query_newest` cap: clamps to `MAX_NEWEST_LIMIT` (1000) instead of casting
   `usize::MAX` to `-1` (PR #184); the old `unbounded_currently` test was removed.
 - Parser/store helper duplication: store now uses `query::parse_size_spec` and
