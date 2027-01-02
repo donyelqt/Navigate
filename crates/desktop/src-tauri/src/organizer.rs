@@ -10,7 +10,7 @@ use std::time::Instant;
 use navigate_core::fingerprint::fingerprint_key;
 use navigate_core::logging::{self, ErrorKind};
 use navigate_core::query::parse_query;
-use navigate_core::scan::{scan_options, FileEntry, ScanOptions};
+use navigate_core::scan::{scan_root, FileEntry, ScanOptions};
 use navigate_core::search::search as core_search;
 use navigate_core::store::{open, FileRecord, Store};
 use serde::{Deserialize, Serialize};
@@ -218,13 +218,18 @@ impl OrganizerState {
 
         let root_key = fingerprint_key(&root_path.to_string_lossy());
         let options = ScanOptions::new(root_path, INDEX_MAX_DEPTH, INDEX_MAX_FILES);
-        let entries = match scan_options(&options) {
-            Ok(entries) => entries,
+        let outcome = match scan_root(&options) {
+            Ok(outcome) => outcome,
             Err(_) => {
                 self.finish_with_error("could not scan folder");
                 return Err("could not scan folder".to_string());
             }
         };
+        if !outcome.complete {
+            self.finish_with_error("scan incomplete");
+            return Err("scan incomplete".to_string());
+        }
+        let entries = outcome.entries;
         let total = entries.len();
         if self.begin_indexing(total).is_err() {
             self.finish_with_error("organizer state is unavailable");
@@ -439,12 +444,23 @@ fn validate_path_input(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn organizer_root_prefix(root_key: &str) -> Result<String, String> {
+    if root_key.is_empty() {
+        return Err("invalid root key".to_string());
+    }
+    Ok(if root_key == "/" {
+        "/".to_string()
+    } else {
+        like_escape(&format!("{root_key}/"))
+    })
+}
+
 fn remove_missing(store: &Store, root_key: &str, entries: &[FileEntry]) -> Result<usize, String> {
     let known: HashSet<String> = entries
         .iter()
         .map(|entry| entry.path.to_string_lossy().into_owned())
         .collect();
-    let prefix = like_escape(&format!("{root_key}/"));
+    let prefix = organizer_root_prefix(root_key)?;
     let mut statement = store
         .connection()
         .prepare("SELECT path FROM files WHERE path = ?1 OR path LIKE ?2 ESCAPE '\\'")
@@ -585,5 +601,31 @@ fn launch_target(target: &Path, action: LaunchAction) -> Result<(), String> {
     {
         let _ = (target, action);
         Err("opening files is only supported on Windows".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use navigate_core::store::open;
+    use tempfile::TempDir;
+
+    #[test]
+    fn organizer_root_prefix_handles_root_slash_and_empty() {
+        assert_eq!(organizer_root_prefix("/").expect("root /"), "/");
+        assert_eq!(
+            organizer_root_prefix("/data/root").expect("root"),
+            "/data/root/"
+        );
+        assert!(organizer_root_prefix("").is_err());
+    }
+
+    #[test]
+    fn organizer_remove_missing_rejects_empty_root() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = open(&dir.path().join("index.db")).expect("open store");
+        let entries: Vec<FileEntry> = Vec::new();
+        let err = remove_missing(&store, "", &entries).expect_err("empty root");
+        assert_eq!(err, "invalid root key");
     }
 }
