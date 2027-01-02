@@ -29,4 +29,17 @@ Run on the Windows dev host from the released installer:
 
 ### Upgrade
 
-Not tested: `v0.1.0` is the first published version, so there is no previous release to upgrade from. The next release must install over `v0.1.0`, preserve `%APPDATA%\com.donelqt.navigate`, and then uninstall cleanly.
+Tested on the clean windows-latest runner, workflow run `53304686003` with tag `v0.1.1` and previous tag `v0.1.0`:
+
+1. Downloaded and checksum-verified both releases.
+2. Installed `v0.1.0` silently and wrote `%APPDATA%\com.donelqt.navigate\upgrade-sentinel.txt`.
+3. Installed `v0.1.1` over it silently; the app and uninstaller were present and the sentinel was unchanged.
+4. Uninstalled silently; the install directory was removed and the sentinel remained.
+
+## v0.1.1 (2027-01-02)
+
+Release: https://github.com/donyelqt/Navigate/releases/tag/v0.1.1
+
+- Assets: `Navigate_0.1.1_x64-setup.exe` (2,809,533 bytes), `SHA256SUMS.txt`.
+- Release name marks the build unsigned.
+- Upgrade from `v0.1.0` preserved app data; clean install and uninstall passed on the clean runner.
