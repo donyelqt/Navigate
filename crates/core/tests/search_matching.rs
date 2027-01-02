@@ -139,7 +139,6 @@ fn paged_filter_only_offset_past_end_returns_empty_without_fallback() {
 }
 
 #[test]
-#[ignore = "pending fix PR: zero limit must be empty with has_more false"]
 fn paged_search_zero_limit_returns_empty_page_without_fallback() {
     let (_dir, store) = setup();
     let parsed = parse_query("quarterly").expect("parse query");
