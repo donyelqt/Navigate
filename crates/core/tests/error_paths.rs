@@ -905,7 +905,7 @@ fn f07_locked_write_is_busy_without_retry() {
 }
 
 #[test]
-fn f07_newer_schema_version_is_accepted_without_validation() {
+fn f07_newer_schema_version_is_rejected() {
     let dir = TempDir::new().expect("temp dir");
     let db = dir.path().join("index.db");
     {
@@ -920,13 +920,22 @@ fn f07_newer_schema_version_is_accepted_without_validation() {
             .expect("set newer version");
     }
 
-    // Current behavior: migrate returns early for user_version >= SCHEMA_VERSION
-    // without validating the schema. 30b must reject/quarantine newer or
-    // corrupt schemas.
-    let store = open(&db).expect("current migrate accepts newer version");
-    assert!(store
-        .query_files(&parse_query("type:txt").expect("parse"))
-        .is_err());
+    // A newer schema is not opened or migrated. It must fail with a clear
+    // error and leave the database version untouched.
+    let err = match open(&db) {
+        Ok(_) => panic!("newer schema was accepted"),
+        Err(err) => err,
+    };
+    assert!(
+        err.to_string().contains("newer than this build"),
+        "unexpected error: {err}"
+    );
+
+    let version: i32 = rusqlite::Connection::open(&db)
+        .expect("raw open")
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .expect("version");
+    assert_eq!(version, 3);
 }
 
 #[test]
