@@ -10,7 +10,7 @@ use rusqlite::{params, params_from_iter};
 
 use crate::fingerprint::fingerprint_key;
 use crate::logging::{self, ErrorKind};
-use crate::store::{FileRecord, Store};
+use crate::store::{Checkpoint, FileRecord, Store};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanOptions {
@@ -240,8 +240,6 @@ pub struct ResumeStats {
     pub resumed_from: usize,
 }
 
-const CURSOR_SEPARATOR: char = '\u{1f}';
-
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -417,21 +415,36 @@ fn entries_fingerprint(entries: &[FileEntry]) -> u64 {
     hash
 }
 
-pub fn scan_cursor(entries: &[FileEntry], committed: usize) -> String {
-    format!(
-        "{committed}{CURSOR_SEPARATOR}{:x}",
-        entries_fingerprint(&entries[..committed])
-    )
+/// Build the checkpoint for the first `committed` entries.
+///
+/// # Panics
+///
+/// Panics when `committed` exceeds `entries.len()`.
+pub fn checkpoint_for(
+    root: &str,
+    entries: &[FileEntry],
+    committed: usize,
+    batch_size: usize,
+) -> Checkpoint {
+    Checkpoint {
+        root: root.to_string(),
+        committed,
+        prefix_fingerprint: format!("{:x}", entries_fingerprint(&entries[..committed])),
+        complete: committed == entries.len(),
+        batch_size,
+        updated_at: 0,
+    }
 }
 
-fn resume_from(entries: &[FileEntry], cursor: &str) -> Option<usize> {
-    let (committed, fingerprint) = cursor.split_once(CURSOR_SEPARATOR)?;
-    let committed: usize = committed.parse().ok()?;
-    if committed == 0 || committed > entries.len() {
+fn resume_from(entries: &[FileEntry], checkpoint: &Checkpoint) -> Option<usize> {
+    if checkpoint.committed == 0 || checkpoint.committed > entries.len() {
         return None;
     }
-    let stored: u64 = u64::from_str_radix(fingerprint, 16).ok()?;
-    (entries_fingerprint(&entries[..committed]) == stored).then_some(committed)
+    let expected = format!(
+        "{:x}",
+        entries_fingerprint(&entries[..checkpoint.committed])
+    );
+    (checkpoint.prefix_fingerprint == expected).then_some(checkpoint.committed)
 }
 
 pub fn sync_scan_resumable(
@@ -475,11 +488,9 @@ fn sync_scan_resumable_inner(
         .iter()
         .map(|entry| entry.path.to_string_lossy().into_owned())
         .collect();
-    let cursor = store
-        .get_checkpoint(&root_key)?
-        .map(|checkpoint| checkpoint.cursor);
-    let start = cursor
-        .as_deref()
+    let checkpoint = store.get_checkpoint(&root_key)?;
+    let start = checkpoint
+        .as_ref()
         .and_then(|value| resume_from(entries, value))
         .unwrap_or(0);
 
@@ -497,7 +508,7 @@ fn sync_scan_resumable_inner(
             upsert_entry(store, entry)?;
         }
         index = end;
-        store.save_checkpoint(&root_key, &scan_cursor(entries, index))?;
+        store.save_checkpoint(&checkpoint_for(&root_key, entries, index, batch_size))?;
     }
     let after = indexed_at_map(store, &known)?;
 
@@ -514,20 +525,30 @@ fn sync_scan_resumable_inner(
     Ok(stats)
 }
 
+const INDEXED_AT_CHUNK: usize = 1000;
+
 fn indexed_at_map(
     store: &Store,
     paths: &HashSet<String>,
 ) -> rusqlite::Result<HashMap<String, i64>> {
+    let mut map = HashMap::new();
     if paths.is_empty() {
-        return Ok(HashMap::new());
+        return Ok(map);
     }
-    let placeholders = paths.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
-    let sql = format!("SELECT path, indexed_at FROM files WHERE path IN ({placeholders})");
-    let mut statement = store.connection().prepare(&sql)?;
-    let rows = statement.query_map(params_from_iter(paths.iter().map(String::as_str)), |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-    })?;
-    rows.collect::<rusqlite::Result<HashMap<String, i64>>>()
+    for chunk in paths.iter().collect::<Vec<_>>().chunks(INDEXED_AT_CHUNK) {
+        let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
+        let sql = format!("SELECT path, indexed_at FROM files WHERE path IN ({placeholders})");
+        let mut statement = store.connection().prepare(&sql)?;
+        let rows = statement.query_map(
+            params_from_iter(chunk.iter().map(|path| path.as_str())),
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+        )?;
+        for row in rows {
+            let (path, indexed_at) = row?;
+            map.insert(path, indexed_at);
+        }
+    }
+    Ok(map)
 }
 
 /// The indexed fields that decide whether a file needs an upsert.
@@ -702,6 +723,35 @@ mod scope_tests {
 
     fn sync_complete(store: &Store, root: &Path, entries: &[FileEntry]) {
         sync_scan_complete(store, root, entries, true).expect("complete sync");
+    }
+
+    #[test]
+    fn indexed_at_lookup_reads_every_chunk() {
+        let (_dir, store) = open_store();
+        let paths: HashSet<String> = (0..INDEXED_AT_CHUNK * 2 + 5)
+            .map(|index| format!("/bulk/f{index:05}.txt"))
+            .collect();
+        {
+            let tx = store.connection().unchecked_transaction().expect("tx");
+            {
+                let mut statement = tx
+                    .prepare(
+                        "INSERT INTO files(path, name, ext, size_bytes, mtime_ns, kind, \
+                         content_indexed, extract_version, status, indexed_at) \
+                         VALUES (?1, ?2, 'txt', 0, 0, 'text', 0, 0, 'indexed', 0)",
+                    )
+                    .expect("prepare insert");
+                for path in &paths {
+                    statement
+                        .execute(params![path, path])
+                        .expect("insert bulk path");
+                }
+            }
+            tx.commit().expect("commit seed");
+        }
+
+        let map = indexed_at_map(&store, &paths).expect("chunked lookup");
+        assert_eq!(map.len(), paths.len());
     }
 
     #[test]

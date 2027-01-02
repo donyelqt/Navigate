@@ -715,13 +715,23 @@ fn append_filters(sql: &mut String, query: &Query) {
 
 /// A persisted scan checkpoint for one root.
 ///
-/// `cursor` is an opaque token owned by the scanner (today the last committed
-/// path); `updated_at` is Unix milliseconds. The row is replaced, not
+/// `committed` is the number of scanned entries covered, and
+/// `prefix_fingerprint` is the hex FNV-1a fingerprint of exactly those
+/// entries. `complete` is true when the checkpoint covers every entry, and
+/// `batch_size` is the batch that produced the row. `updated_at` is Unix
+/// milliseconds and is stamped by [`Store::save_checkpoint`]. The table also
+/// keeps a legacy `cursor` column for old-binary compatibility; new code
+/// reads the structured fields. Compatibility is one-way: a row written only
+/// by an old binary leaves the structured fields at their defaults, so new
+/// code starts a cold scan instead of resuming. The row is replaced, not
 /// appended, so a root has at most one checkpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Checkpoint {
     pub root: String,
-    pub cursor: String,
+    pub committed: usize,
+    pub prefix_fingerprint: String,
+    pub complete: bool,
+    pub batch_size: usize,
     pub updated_at: i64,
 }
 
@@ -730,30 +740,55 @@ impl Store {
     pub fn get_checkpoint(&self, root: &str) -> rusqlite::Result<Option<Checkpoint>> {
         self.conn
             .query_row(
-                "SELECT root, cursor, updated_at FROM checkpoint WHERE root = ?1",
+                "SELECT root, committed, prefix_fingerprint, complete, batch_size, updated_at \
+                 FROM checkpoint WHERE root = ?1",
                 params![root],
                 |row| {
                     Ok(Checkpoint {
                         root: row.get(0)?,
-                        cursor: row.get(1)?,
-                        updated_at: row.get(2)?,
+                        committed: row.get::<_, i64>(1)? as usize,
+                        prefix_fingerprint: row.get(2)?,
+                        complete: row.get::<_, i64>(3)? != 0,
+                        batch_size: row.get::<_, i64>(4)? as usize,
+                        updated_at: row.get(5)?,
                     })
                 },
             )
             .optional()
     }
 
-    /// Replace the checkpoint for `root` with `cursor`.
+    /// Save `checkpoint` for its root, stamping `updated_at` with the current
+    /// time and writing the legacy cursor form for old-binary compatibility.
     ///
     /// The write is one transaction, so a crash cannot leave a half-written
-    /// cursor. Saving the same cursor twice is allowed and only refreshes
+    /// checkpoint. Saving the same state twice is allowed and only refreshes
     /// `updated_at`.
-    pub fn save_checkpoint(&self, root: &str, cursor: &str) -> rusqlite::Result<()> {
+    pub fn save_checkpoint(&self, checkpoint: &Checkpoint) -> rusqlite::Result<()> {
+        let cursor = format!(
+            "{}\u{1f}{}",
+            checkpoint.committed, checkpoint.prefix_fingerprint
+        );
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
-            "INSERT INTO checkpoint (root, cursor, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(root) DO UPDATE SET cursor = excluded.cursor, updated_at = excluded.updated_at",
-            params![root, cursor, now_millis()],
+            "INSERT INTO checkpoint \
+             (root, cursor, committed, prefix_fingerprint, complete, batch_size, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(root) DO UPDATE SET
+                 cursor = excluded.cursor,
+                 committed = excluded.committed,
+                 prefix_fingerprint = excluded.prefix_fingerprint,
+                 complete = excluded.complete,
+                 batch_size = excluded.batch_size,
+                 updated_at = excluded.updated_at",
+            params![
+                checkpoint.root,
+                cursor,
+                checkpoint.committed as i64,
+                checkpoint.prefix_fingerprint.as_str(),
+                checkpoint.complete as i64,
+                checkpoint.batch_size as i64,
+                now_millis(),
+            ],
         )?;
         tx.commit()
     }
@@ -1611,6 +1646,11 @@ mod checkpoint_migration_tests {
                 params!["/root", "2\u{1f}abcd", 1],
             )
             .expect("insert legacy checkpoint");
+            conn.execute(
+                "INSERT INTO checkpoint(root, cursor, updated_at) VALUES (?1, ?2, ?3)",
+                params!["/bad-root", "not-a-cursor", 2],
+            )
+            .expect("insert malformed legacy checkpoint");
         }
 
         let store = open(&db).expect("open migrated");
@@ -1642,5 +1682,16 @@ mod checkpoint_migration_tests {
         assert_eq!(fingerprint, "abcd");
         assert_eq!(complete, 0);
         assert_eq!(batch_size, 0);
+
+        let (committed, fingerprint): (i64, String) = store
+            .connection()
+            .query_row(
+                "SELECT committed, prefix_fingerprint FROM checkpoint WHERE root = ?1",
+                params!["/bad-root"],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read malformed legacy checkpoint");
+        assert_eq!(committed, 0);
+        assert_eq!(fingerprint, "");
     }
 }
