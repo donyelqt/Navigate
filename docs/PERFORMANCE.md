@@ -61,3 +61,41 @@ The result list showed its first six rows (a fixed slice) after indexing; search
 - Flow result: `C:\Users\Donielr Arys Antonio\AppData\Local\Temp\navigate-run\flow-result.json`.
 - Screenshots: `01-app-loaded.png` through `10-reindex-removed.png` in the same directory. Webview captures are 1000x750; desktop captures `06` and `07` are 1536x864.
 - Result: PASS.
+
+## Task 31: startup, first-index progress, and idle CPU (2027-01-02)
+
+Status: PASS, recorded 2027-01-02.
+
+### Machine and build
+
+- Date: 2027-01-02 (run 18:57-19:03 +08).
+- CPU: 12th Gen Intel Core i5-12500H, 12 cores / 16 logical processors.
+- OS: Windows 11 Home Single Language, version 10.0.26300 (build 26300).
+- RAM: 24,280 MB.
+- Tooling: Node v23.11.0, pnpm 9.5.0-beta.1.
+- Build: main `fbf94fa`; `target/debug/navigate-desktop.exe` rebuilt after `pnpm -C app build`; fresh app data directory for first-index.
+
+### Method
+
+Launched the built desktop with WebView2 remote debugging on `127.0.0.1:9222` and drove the webview with Playwright `connectOverCDP`. Startup was measured from process spawn to H1 visible and palette open, three runs. First-index used the same 1,503-file disposable folder from Task 28 with an empty `index.db`; a `MutationObserver` sampled every progress-label change. Idle CPU was the sum of `TotalProcessorTime` for the desktop process and its WebView2 child processes over a 5-minute window after indexing finished, with no interaction.
+
+### Measured result
+
+| Measurement | Observed |
+|---|---|
+| Startup, cold run 1 | CDP 750 ms; H1 1,580 ms; palette 1,657 ms |
+| Startup, run 2 | CDP 262 ms; H1 458 ms; palette 504 ms |
+| Startup, run 3 | CDP 227 ms; H1 425 ms; palette 470 ms |
+| First index, 1,503 files | 431 ms; "Indexed 1503 files (0 removed)" |
+| Progress labels | `Index progress: 0/0 files`; `scanning folder`; `indexing 640/1503 files`; `indexing 1152/1503 files`; `1503/1503 files` |
+| Idle window | 303,528 ms (5.06 min) |
+| Idle CPU, desktop process | 0.047 s (0.015% of one core) |
+| Idle CPU, desktop + 6 WebView2 processes | 2.67 s total (0.88% of one core; 0.055% of 16 logical CPUs) |
+| Page errors | 0 |
+
+Progress was honest: the label stayed at `scanning folder` until indexing began, advanced monotonically through 640 and 1,152 of 1,503, and reached `1503/1503 files` only when the index finished; the final status matched the count. The 150 ms progress poll runs only while an index is active and is cleared on completion. The app process used 0.047 s of CPU in five idle minutes, so there is no spin loop. WebView2 children accounted for the remaining idle CPU; that is the webview baseline, not app work.
+
+### Evidence
+
+- Measurement script and raw result: `C:\Users\Donielr Arys Antonio\AppData\Local\Temp\opencode\task31\result.json`.
+- Screenshot: `task31-indexed.png` in the same folder.
