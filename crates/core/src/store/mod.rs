@@ -222,9 +222,9 @@ impl Store {
         tx.commit()
     }
 
-    /// Raw connection for fuzz, audit oracles, and test setup.
+    /// Raw connection for fuzz, audit oracles, test setup, and core-internal reads.
     ///
-    /// Test-only path: production code must use the curated read and write
+    /// Public production callers outside core must use the curated read and write
     /// methods on [`Store`]. Hidden from generated docs to keep the public API
     /// curated.
     #[doc(hidden)]
