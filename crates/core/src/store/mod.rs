@@ -9,9 +9,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use crate::logging::{self, ErrorKind};
-use crate::query::{Query, QueryPart};
+use crate::query::{parse_date_spec, parse_size_spec, Query, QueryPart};
 
 pub const SCHEMA_VERSION: i32 = 3;
+
+/// Maximum rows returned by [`Store::query_newest`].
+///
+/// The typo fallback asks for 50 rows. Callers that need a bounded page with
+/// offsets should use [`Store::query_paged`] instead of passing a very large
+/// limit; `usize::MAX` is clamped to this value rather than cast to `-1`.
+pub const MAX_NEWEST_LIMIT: usize = 1000;
 
 /// One file's metadata plus the extracted text that is indexed for it.
 ///
@@ -618,25 +625,48 @@ impl Store {
     /// filters in SQL.
     ///
     /// Returns the page records plus `has_more`: true when more rows exist
-    /// beyond `offset + limit`. Rows are ordered by path.
+    /// beyond `offset + limit`. A zero limit returns an empty page with
+    /// `has_more` false; rows are ordered by path.
     pub fn query_paged(
         &self,
         query: &Query,
         limit: usize,
         offset: usize,
     ) -> rusqlite::Result<(Vec<FileRecord>, bool)> {
-        let sql = filter_sql(query)?;
-        let window = offset.saturating_add(limit);
-        let fetch = window.saturating_add(1);
-        let sql = format!("{} LIMIT {} OFFSET {}", sql, fetch, offset);
+        if limit == 0 {
+            self.validate_filters(query)?;
+            return Ok((Vec::new(), false));
+        }
+        let offset_i64 = i64::try_from(offset).map_err(|_| {
+            rusqlite::Error::InvalidParameterName("pagination offset exceeds i64".to_string())
+        })?;
+        let limit_i64 = i64::try_from(limit).map_err(|_| {
+            rusqlite::Error::InvalidParameterName("pagination limit exceeds i64".to_string())
+        })?;
+        let fetch_i64 = limit_i64.checked_add(1).ok_or_else(|| {
+            rusqlite::Error::InvalidParameterName("pagination limit exceeds i64".to_string())
+        })?;
+        offset_i64.checked_add(fetch_i64).ok_or_else(|| {
+            rusqlite::Error::InvalidParameterName("pagination window exceeds i64".to_string())
+        })?;
+        let sql = format!("{} LIMIT ?1 OFFSET ?2", filter_sql(query)?);
         let mut stmt = self.conn.prepare(&sql)?;
         let mut rows: Vec<FileRecord> = Vec::new();
-        for r in stmt.query_map([], record_from_row)? {
+        for r in stmt.query_map(params![fetch_i64, offset_i64], record_from_row)? {
             rows.push(r?);
         }
-        let has_more = rows.len() > limit;
+        let has_more = rows.len() > limit_i64 as usize;
         let records = rows.into_iter().take(limit).collect();
         Ok((records, has_more))
+    }
+
+    /// Prepare the filter SQL for a query without reading rows.
+    ///
+    /// Used by callers that only need to validate a query before choosing a
+    /// page size. Invalid filters are an error rather than a skipped predicate.
+    pub fn validate_filters(&self, query: &Query) -> rusqlite::Result<()> {
+        let sql = filter_sql(query)?;
+        self.conn.prepare(&sql).map(|_| ())
     }
 
     /// Query files that match an FTS5 expression and the parsed filters.
@@ -656,7 +686,7 @@ impl Store {
              FROM files AS f LEFT JOIN texts AS t ON t.path = f.path \
              WHERE f.path IN (SELECT path FROM files_fts WHERE files_fts MATCH ?1)",
         );
-        append_filters(&mut sql, query);
+        append_filters(&mut sql, query)?;
         sql.push_str(" ORDER BY f.path");
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params![match_expr], record_from_row)?;
@@ -664,6 +694,9 @@ impl Store {
     }
 
     /// Query the newest `limit` files by mtime, with their content.
+    ///
+    /// The limit is clamped to [`MAX_NEWEST_LIMIT`]; `usize::MAX` is not passed
+    /// through to SQLite as `-1`.
     pub fn query_newest(&self, limit: usize) -> rusqlite::Result<Vec<FileRecord>> {
         let sql = String::from(
             "SELECT f.path, f.name, f.ext, f.size_bytes, f.mtime_ns, f.kind, \
@@ -673,9 +706,37 @@ impl Store {
              ORDER BY f.mtime_ns DESC \
              LIMIT ?",
         );
+        let limit = limit.min(MAX_NEWEST_LIMIT);
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params![limit as i64], record_from_row)?;
         rows.collect()
+    }
+}
+
+/// True when a record satisfies every type, size, and date filter in `query`.
+///
+/// Terms and phrases do not filter records here; they are handled by the FTS
+/// match expression. Callers must pass a query produced by `parse_query`; an
+/// unparseable filter makes the predicate false rather than silently
+/// matching. [`Store::query_files`] rejects such filters at the boundary.
+pub fn record_matches_filters(record: &FileRecord, query: &Query) -> bool {
+    query.parts.iter().all(|part| match part {
+        QueryPart::Type(ext) => record.ext.as_deref() == Some(ext),
+        QueryPart::Size(spec) => parse_size_spec(spec)
+            .is_some_and(|(op, bytes)| compare_i128(record.size_bytes as i128, &op, bytes as i128)),
+        QueryPart::Date(spec) => parse_date_spec(spec)
+            .is_some_and(|(op, ns)| compare_i128(record.mtime_ns as i128, &op, ns as i128)),
+        _ => true,
+    })
+}
+
+fn compare_i128(value: i128, op: &str, bound: i128) -> bool {
+    match op {
+        ">" => value > bound,
+        "<" => value < bound,
+        ">=" => value >= bound,
+        "=" => value == bound,
+        _ => false,
     }
 }
 
@@ -687,12 +748,12 @@ fn filter_sql(query: &Query) -> rusqlite::Result<String> {
          FROM files AS f LEFT JOIN texts AS t ON t.path = f.path \
          WHERE 1=1",
     );
-    append_filters(&mut sql, query);
+    append_filters(&mut sql, query)?;
     sql.push_str(" ORDER BY f.path");
     Ok(sql)
 }
 
-fn append_filters(sql: &mut String, query: &Query) {
+fn append_filters(sql: &mut String, query: &Query) -> rusqlite::Result<()> {
     for part in &query.parts {
         match part {
             QueryPart::Type(ext) => {
@@ -700,18 +761,21 @@ fn append_filters(sql: &mut String, query: &Query) {
                 sql.push_str(&format!(" AND f.ext = '{}'", escaped));
             }
             QueryPart::Size(spec) => {
-                if let Some((op, bytes)) = parse_size_spec(spec) {
-                    sql.push_str(&format!(" AND f.size_bytes {op} {}", bytes));
-                }
+                let (op, bytes) = parse_size_spec(spec).ok_or_else(|| {
+                    rusqlite::Error::InvalidParameterName("invalid size filter".to_string())
+                })?;
+                sql.push_str(&format!(" AND f.size_bytes {op} {}", bytes));
             }
             QueryPart::Date(spec) => {
-                if let Some((op, ns)) = parse_date_spec(spec) {
-                    sql.push_str(&format!(" AND f.mtime_ns {op} {}", ns));
-                }
+                let (op, ns) = parse_date_spec(spec).ok_or_else(|| {
+                    rusqlite::Error::InvalidParameterName("invalid date filter".to_string())
+                })?;
+                sql.push_str(&format!(" AND f.mtime_ns {op} {}", ns));
             }
             _ => {}
         }
     }
+    Ok(())
 }
 
 /// A persisted scan checkpoint for one root.
@@ -822,68 +886,6 @@ fn record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileRecord> {
         status: row.get(8)?,
         content: row.get(10)?,
     })
-}
-
-fn parse_size_spec(spec: &str) -> Option<(String, i64)> {
-    let mut chars = spec.chars();
-    let op = match chars.next()? {
-        '>' => ">",
-        '<' => "<",
-        '=' => "=",
-        _ => return None,
-    };
-    let rest: String = chars.collect();
-    let digits_end = rest.find(|c: char| !c.is_ascii_digit())?;
-    if digits_end == 0 {
-        return None;
-    }
-    let digits = &rest[..digits_end];
-    let unit = &rest[digits_end..];
-    let multiplier: i64 = match unit {
-        "b" => 1,
-        "kb" => 1024,
-        "mb" => 1024 * 1024,
-        "gb" => 1024 * 1024 * 1024,
-        _ => return None,
-    };
-    let value: i64 = digits.parse().ok()?;
-    let bytes = value.checked_mul(multiplier)?;
-    Some((op.to_string(), bytes))
-}
-
-fn parse_date_spec(spec: &str) -> Option<(String, i64)> {
-    let mut chars = spec.chars();
-    let op = match chars.next()? {
-        '>' => ">=",
-        '<' => "<",
-        '=' => "=",
-        _ => return None,
-    };
-    let date_part: String = chars.collect();
-    if date_part.len() != 10
-        || date_part.as_bytes().get(4) != Some(&b'-')
-        || date_part.as_bytes().get(7) != Some(&b'-')
-    {
-        return None;
-    }
-    let year: i64 = date_part[0..4].parse().ok()?;
-    let month: i64 = date_part[5..7].parse().ok()?;
-    let day: i64 = date_part[8..10].parse().ok()?;
-    // Days from civil date (Howard Hinnant's algorithm).
-    let y = if month <= 2 { year - 1 } else { year };
-    let m = if month > 2 { month - 3 } else { month + 9 };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let doy = (153 * m + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era
-        .checked_mul(146_097)
-        .and_then(|value| value.checked_add(doe))
-        .and_then(|value| value.checked_sub(719_468))?;
-    // The index stores nanoseconds since the UNIX epoch in i64. Dates outside
-    // the supported range must not wrap or panic; the filter is skipped.
-    let ns = days.checked_mul(86_400_000_000_000)?;
-    Some((op.to_string(), ns))
 }
 
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
@@ -1542,6 +1544,7 @@ mod preserve_tests {
 #[cfg(test)]
 mod curated_api_tests {
     use super::*;
+    use crate::query::parse_query;
     use tempfile::TempDir;
 
     fn open_store() -> (TempDir, Store) {
@@ -1563,6 +1566,130 @@ mod curated_api_tests {
             status: "indexed".to_string(),
             content: None,
         }
+    }
+
+    fn full_record(
+        path: &str,
+        name: &str,
+        size: u64,
+        mtime: i64,
+        content: Option<&str>,
+        content_indexed: bool,
+        extract_version: u32,
+    ) -> FileRecord {
+        FileRecord {
+            path: path.to_string(),
+            name: name.to_string(),
+            ext: Some("txt".to_string()),
+            size_bytes: size,
+            mtime_ns: mtime,
+            kind: "file".to_string(),
+            content_indexed,
+            extract_version,
+            status: "indexed".to_string(),
+            content: content.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn query_newest_caps_huge_limit() {
+        let (_dir, store) = open_store();
+        let mut records = Vec::new();
+        for index in 0..MAX_NEWEST_LIMIT + 5 {
+            records.push(full_record(
+                &format!("/d/{index:04}.txt"),
+                &format!("{index:04}.txt"),
+                1,
+                index as i64,
+                None,
+                false,
+                0,
+            ));
+        }
+        for entry in &records {
+            store.upsert_file(entry).expect("upsert");
+        }
+
+        let got = store.query_newest(usize::MAX).expect("query_newest max");
+        assert_eq!(got.len(), MAX_NEWEST_LIMIT);
+        assert_eq!(got[0].mtime_ns, (MAX_NEWEST_LIMIT + 4) as i64);
+    }
+
+    #[test]
+    fn query_paged_zero_limit_is_empty_and_validates_filters() {
+        let (_dir, store) = open_store();
+        store
+            .upsert_file(&full_record(
+                "/data/a.txt",
+                "a.txt",
+                10,
+                100,
+                None,
+                false,
+                0,
+            ))
+            .expect("seed");
+
+        let query = parse_query("type:txt").expect("parse");
+        let (page, has_more) = store.query_paged(&query, 0, 0).expect("zero page");
+        assert!(page.is_empty());
+        assert!(!has_more);
+
+        let invalid = Query {
+            parts: vec![QueryPart::Size(">9223372036854775807gb".to_string())],
+        };
+        assert!(store.query_paged(&invalid, 0, 0).is_err());
+    }
+
+    #[test]
+    fn query_paged_rejects_i64_overflow_bounds() {
+        let (_dir, store) = open_store();
+        let query = parse_query("type:txt").expect("parse");
+        assert!(store.query_paged(&query, usize::MAX, usize::MAX).is_err());
+    }
+
+    #[test]
+    fn record_matches_filters_applies_type_size_and_date() {
+        let matching = full_record(
+            "/data/a.txt",
+            "a.txt",
+            2048,
+            1_700_000_000_000_000_000,
+            None,
+            false,
+            0,
+        );
+        let query = parse_query("type:txt size:>1kb date:>2023-01-01").expect("parse");
+        assert!(record_matches_filters(&matching, &query));
+
+        let wrong_type = {
+            let mut record = matching.clone();
+            record.ext = Some("pdf".to_string());
+            record
+        };
+        assert!(!record_matches_filters(&wrong_type, &query));
+
+        let small = full_record(
+            "/data/b.txt",
+            "b.txt",
+            100,
+            1_700_000_000_000_000_000,
+            None,
+            false,
+            0,
+        );
+        assert!(!record_matches_filters(&small, &query));
+
+        let old = full_record(
+            "/data/c.txt",
+            "c.txt",
+            2048,
+            1_600_000_000_000_000_000,
+            None,
+            false,
+            0,
+        );
+        assert!(!record_matches_filters(&old, &query));
     }
 
     #[test]
