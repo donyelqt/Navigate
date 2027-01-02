@@ -633,18 +633,18 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> rusqlite::Result<(Vec<FileRecord>, bool)> {
-        if limit == 0 {
-            self.validate_filters(query)?;
-            return Ok((Vec::new(), false));
-        }
         let offset_i64 = i64::try_from(offset).map_err(|_| {
             rusqlite::Error::InvalidParameterName("pagination offset exceeds i64".to_string())
         })?;
         let limit_i64 = i64::try_from(limit).map_err(|_| {
             rusqlite::Error::InvalidParameterName("pagination limit exceeds i64".to_string())
         })?;
+        if limit == 0 {
+            self.validate_filters(query)?;
+            return Ok((Vec::new(), false));
+        }
         let fetch_i64 = limit_i64.checked_add(1).ok_or_else(|| {
-            rusqlite::Error::InvalidParameterName("pagination limit exceeds i64".to_string())
+            rusqlite::Error::InvalidParameterName("pagination fetch exceeds i64".to_string())
         })?;
         offset_i64.checked_add(fetch_i64).ok_or_else(|| {
             rusqlite::Error::InvalidParameterName("pagination window exceeds i64".to_string())
@@ -1613,6 +1613,7 @@ mod curated_api_tests {
         let got = store.query_newest(usize::MAX).expect("query_newest max");
         assert_eq!(got.len(), MAX_NEWEST_LIMIT);
         assert_eq!(got[0].mtime_ns, (MAX_NEWEST_LIMIT + 4) as i64);
+        assert_eq!(got.last().expect("last").mtime_ns, 5);
     }
 
     #[test]
@@ -1645,6 +1646,8 @@ mod curated_api_tests {
     fn query_paged_rejects_i64_overflow_bounds() {
         let (_dir, store) = open_store();
         let query = parse_query("type:txt").expect("parse");
+        assert!(store.query_paged(&query, usize::MAX, 0).is_err());
+        assert!(store.query_paged(&query, 1, usize::MAX).is_err());
         assert!(store.query_paged(&query, usize::MAX, usize::MAX).is_err());
     }
 
