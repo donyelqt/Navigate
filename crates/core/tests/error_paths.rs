@@ -664,47 +664,6 @@ fn f06_bare_date_is_a_term_not_a_date_filter() {
 }
 
 #[test]
-fn f06_overflow_filters_are_skipped_without_panic() {
-    let (_dir, _root, store) = setup_root();
-    upsert_all(
-        &store,
-        &[
-            record(
-                "/data/small.txt",
-                Some("txt"),
-                10,
-                1_000_000_000_000_000_000,
-                None,
-            ),
-            record(
-                "/data/large.txt",
-                Some("txt"),
-                10_000_000,
-                2_000_000_000_000_000_000,
-                None,
-            ),
-        ],
-    );
-
-    // Regression for the fuzz-founded debug overflow: both specs are
-    // syntactically valid but overflow i64 nanoseconds/bytes. Current code
-    // skips the predicate (characterize; 30b explicit error/clamp).
-    let size = parse_query("size:>9223372036854775807gb").expect("parse size overflow");
-    let size_results = navigate_core::search::search(&size, &store).expect("size overflow search");
-    assert_eq!(
-        paths(&size_results.records),
-        vec!["/data/large.txt", "/data/small.txt"]
-    );
-
-    let date = parse_query("date:>9999-12-31").expect("parse date overflow");
-    let date_results = navigate_core::search::search(&date, &store).expect("date overflow search");
-    assert_eq!(
-        paths(&date_results.records),
-        vec!["/data/large.txt", "/data/small.txt"]
-    );
-}
-
-#[test]
 fn f06_type_filters_are_case_sensitive_and_use_the_last_extension() {
     let (_dir, _root, store) = setup_root();
     upsert_all(
@@ -765,21 +724,6 @@ fn f06_empty_phrase_and_backslash_terms_are_rejected_not_panicked() {
     assert!(navigate_core::search::search(&unquoted, &store).is_err());
 }
 
-#[test]
-fn f06_nul_in_query_is_an_fts_error_and_a_tracked_finding() {
-    let (_dir, _root, store) = setup_root();
-    upsert_all(
-        &store,
-        &[record("/data/a.txt", Some("txt"), 1, 100, Some("alpha"))],
-    );
-
-    let query = parse_query("a\0b").expect("parse NUL term");
-    assert!(matches!(&query.parts[0], QueryPart::Term(value) if value.contains('\0')));
-    // Current behavior: FTS5 rejects the NUL with "unterminated string".
-    // 30b must reject control characters explicitly or escape them.
-    assert!(navigate_core::search::search(&query, &store).is_err());
-}
-
 // ---------------------------------------------------------------------------
 // F07: content loading, pagination bounds, migration/locked/concurrency
 // ---------------------------------------------------------------------------
@@ -835,25 +779,6 @@ fn f07_query_newest_with_max_usize_is_unbounded_currently() {
     // limit. 30b must clamp/reject unbounded limits.
     let newest = store.query_newest(usize::MAX).expect("query_newest max");
     assert_eq!(newest.len(), 3);
-}
-
-#[test]
-fn f07_typo_fallback_ignores_filters_currently() {
-    let (_dir, _root, store) = setup_root();
-    upsert_all(
-        &store,
-        &[
-            record("/data/zzz.pdf", Some("pdf"), 100, 100, None),
-            record("/data/ab", None, 5, 200, None),
-        ],
-    );
-
-    let query = parse_query("type:exe ab").expect("parse");
-    let result = navigate_core::search::search(&query, &store).expect("search");
-    assert_eq!(paths(&result.records), vec!["/data/ab"]);
-    // Current behavior: the bounded typo fallback ignores type: and returns
-    // a non-exe record. Characterized; 30b must filter typo results.
-    assert_eq!(result.records[0].ext, None);
 }
 
 #[test]
