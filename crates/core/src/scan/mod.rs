@@ -111,31 +111,51 @@ pub fn scan_files(root: &Path, max_depth: usize) -> io::Result<Vec<PathBuf>> {
 
 pub fn scan_options(options: &ScanOptions) -> io::Result<Vec<FileEntry>> {
     let started = Instant::now();
-    match scan_options_inner(options) {
-        Ok(files) => Ok(files),
+    match scan_inner(options) {
+        Ok(outcome) => Ok(outcome.entries),
         Err(err) => {
-            let phase = if err.kind() == io::ErrorKind::InvalidInput
-                && err.to_string() == "scan file limit exceeded"
-            {
-                "max_files"
-            } else {
-                "scan"
-            };
-            logging::emit(&logging::failure(
-                "scan",
-                phase,
-                ErrorKind::from_io(&err),
-                Some(&options.root),
-                None,
-                None,
-                started.elapsed().as_millis() as u64,
-            ));
+            log_scan_failure(options, &err, started);
             Err(err)
         }
     }
 }
 
-fn scan_options_inner(options: &ScanOptions) -> io::Result<Vec<FileEntry>> {
+/// Scan a root and report whether the walk covered it completely.
+///
+/// `complete` is false when a subdirectory was below `max_depth` and was not
+/// descended. Callers must not prune on an incomplete scan. Filesystem errors
+/// are returned as errors, not as an incomplete result.
+pub fn scan_root(options: &ScanOptions) -> io::Result<ScanOutcome> {
+    let started = Instant::now();
+    match scan_inner(options) {
+        Ok(outcome) => Ok(outcome),
+        Err(err) => {
+            log_scan_failure(options, &err, started);
+            Err(err)
+        }
+    }
+}
+
+fn log_scan_failure(options: &ScanOptions, err: &io::Error, started: Instant) {
+    let phase = if err.kind() == io::ErrorKind::InvalidInput
+        && err.to_string() == "scan file limit exceeded"
+    {
+        "max_files"
+    } else {
+        "scan"
+    };
+    logging::emit(&logging::failure(
+        "scan",
+        phase,
+        ErrorKind::from_io(err),
+        Some(&options.root),
+        None,
+        None,
+        started.elapsed().as_millis() as u64,
+    ));
+}
+
+fn scan_inner(options: &ScanOptions) -> io::Result<ScanOutcome> {
     let meta = fs::symlink_metadata(&options.root)?;
     if meta.file_type().is_symlink() {
         return Err(io::Error::new(
@@ -169,6 +189,7 @@ fn scan_options_inner(options: &ScanOptions) -> io::Result<Vec<FileEntry>> {
         .collect();
 
     let mut files = Vec::new();
+    let mut truncated = false;
     walk(
         &options.root,
         0,
@@ -176,9 +197,14 @@ fn scan_options_inner(options: &ScanOptions) -> io::Result<Vec<FileEntry>> {
         &exclusions,
         options.max_files,
         &mut files,
+        &mut truncated,
     )?;
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(files)
+    Ok(ScanOutcome {
+        entries: files,
+        complete: !truncated,
+        truncation: truncated.then_some(ScanTruncation::MaxDepth),
+    })
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -187,6 +213,21 @@ pub struct SyncStats {
     pub upserts: usize,
     pub removals: usize,
     pub unchanged: usize,
+}
+
+/// Why a scan stopped before covering the full root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanTruncation {
+    /// A subdirectory was below `max_depth` and was not descended.
+    MaxDepth,
+}
+
+/// A scan with an explicit completeness flag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanOutcome {
+    pub entries: Vec<FileEntry>,
+    pub complete: bool,
+    pub truncation: Option<ScanTruncation>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -204,12 +245,25 @@ const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
+fn root_prefix(root_key: &str) -> Option<String> {
+    if root_key.is_empty() {
+        return None;
+    }
+    Some(if root_key == "/" {
+        "/".to_string()
+    } else {
+        like_escape(&format!("{root_key}/"))
+    })
+}
+
 fn remove_missing(
     store: &Store,
     root_key: &str,
     known: &HashSet<String>,
 ) -> rusqlite::Result<usize> {
-    let prefix = like_escape(&format!("{root_key}/"));
+    let prefix = root_prefix(root_key).ok_or_else(|| {
+        rusqlite::Error::InvalidParameterName("root key must not be empty".to_string())
+    })?;
     let mut statement = store
         .connection()
         .prepare("SELECT path FROM files WHERE path = ?1 OR path LIKE ?2 ESCAPE '\\'")?;
@@ -257,7 +311,7 @@ fn upsert_entry(store: &Store, entry: &FileEntry) -> rusqlite::Result<()> {
 /// exclusion prunes, it does not preserve.
 pub fn sync_scan(store: &Store, root: &Path, entries: &[FileEntry]) -> rusqlite::Result<SyncStats> {
     let started = Instant::now();
-    match sync_scan_inner(store, root, entries) {
+    match sync_scan_inner(store, root, entries, true) {
         Ok(stats) => Ok(stats),
         Err(err) => {
             logging::emit(&logging::failure(
@@ -274,10 +328,39 @@ pub fn sync_scan(store: &Store, root: &Path, entries: &[FileEntry]) -> rusqlite:
     }
 }
 
+/// Sync a scan and prune only when the scan is complete.
+///
+/// An incomplete scan upserts the entries it saw and removes nothing. This
+/// keeps a truncated or aborted scan from deleting rows it never observed.
+pub fn sync_scan_complete(
+    store: &Store,
+    root: &Path,
+    entries: &[FileEntry],
+    complete: bool,
+) -> rusqlite::Result<SyncStats> {
+    let started = Instant::now();
+    match sync_scan_inner(store, root, entries, complete) {
+        Ok(stats) => Ok(stats),
+        Err(err) => {
+            logging::emit(&logging::failure(
+                "sync",
+                "sync_scan_complete",
+                ErrorKind::from_rusqlite(&err),
+                Some(root),
+                None,
+                None,
+                started.elapsed().as_millis() as u64,
+            ));
+            Err(err)
+        }
+    }
+}
+
 fn sync_scan_inner(
     store: &Store,
     root: &Path,
     entries: &[FileEntry],
+    prune: bool,
 ) -> rusqlite::Result<SyncStats> {
     let root_key = fingerprint_key(&root.to_string_lossy());
     let known: HashSet<String> = entries
@@ -303,7 +386,9 @@ fn sync_scan_inner(
         }
     }
 
-    stats.removals = remove_missing(store, &root_key, &known)?;
+    if prune {
+        stats.removals = remove_missing(store, &root_key, &known)?;
+    }
 
     Ok(stats)
 }
@@ -523,6 +608,7 @@ fn walk(
     exclusions: &[PathBuf],
     max_files: usize,
     files: &mut Vec<FileEntry>,
+    truncated: &mut bool,
 ) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -535,8 +621,22 @@ fn walk(
             continue;
         }
         if meta.is_dir() {
-            if depth < max_depth {
-                walk(&path, depth + 1, max_depth, exclusions, max_files, files)?;
+            if max_depth == 0 {
+                // A depth-zero scan is complete by definition: the root only.
+                continue;
+            }
+            if depth + 1 < max_depth {
+                walk(
+                    &path,
+                    depth + 1,
+                    max_depth,
+                    exclusions,
+                    max_files,
+                    files,
+                    truncated,
+                )?;
+            } else {
+                *truncated = true;
             }
         } else if meta.is_file() && depth < max_depth {
             if files.len() >= max_files {
@@ -558,4 +658,136 @@ fn is_excluded(path: &Path, exclusions: &[PathBuf]) -> bool {
 
 fn file_limit_error() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "scan file limit exceeded")
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+    use crate::fingerprint::fingerprint_key;
+    use tempfile::TempDir;
+
+    fn open_store() -> (TempDir, Store) {
+        let dir = TempDir::new().expect("temp dir");
+        let store = crate::store::open(&dir.path().join("index.db")).expect("open store");
+        (dir, store)
+    }
+
+    fn write(path: &Path, body: &str) {
+        fs::write(path, body).expect("write fixture");
+    }
+
+    fn scan(root: &Path, max_depth: usize) -> ScanOutcome {
+        scan_root(&ScanOptions::new(root.to_path_buf(), max_depth, 1000)).expect("scan")
+    }
+
+    fn key(path: &Path) -> String {
+        fingerprint_key(&path.to_string_lossy())
+    }
+
+    fn exists(store: &Store, path: &Path) -> bool {
+        let key = key(path);
+        let count: i64 = store
+            .connection()
+            .query_row(
+                "SELECT count(*) FROM files WHERE path = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .expect("count file");
+        count == 1
+    }
+
+    fn sync_complete(store: &Store, root: &Path, entries: &[FileEntry]) {
+        sync_scan_complete(store, root, entries, true).expect("complete sync");
+    }
+
+    #[test]
+    fn root_prefix_handles_root_slash_and_empty() {
+        assert_eq!(root_prefix("/").as_deref(), Some("/"));
+        assert_eq!(root_prefix("/data/root").as_deref(), Some("/data/root/"));
+        assert_eq!(root_prefix(""), None);
+    }
+
+    #[test]
+    fn empty_root_key_is_rejected() {
+        let (_dir, store) = open_store();
+        let err = sync_scan_complete(&store, Path::new(""), &[], true).expect_err("empty root");
+        assert!(matches!(err, rusqlite::Error::InvalidParameterName(_)));
+    }
+
+    #[test]
+    fn depth_truncated_scan_does_not_prune() {
+        let (dir, store) = open_store();
+        let root = dir.path().join("root");
+        fs::create_dir_all(root.join("sub")).expect("mkdir sub");
+        write(&root.join("a.txt"), "a");
+        write(&root.join("sub").join("b.txt"), "b");
+
+        sync_complete(&store, &root, &scan(&root, 5).entries);
+        assert!(exists(&store, &root.join("a.txt")));
+        assert!(exists(&store, &root.join("sub").join("b.txt")));
+
+        let shallow = scan(&root, 1);
+        assert!(!shallow.complete);
+        assert_eq!(shallow.truncation, Some(ScanTruncation::MaxDepth));
+        let a_key = key(&root.join("a.txt"));
+        let b_key = key(&root.join("sub").join("b.txt"));
+        assert!(shallow.entries.iter().any(|entry| entry.path == a_key));
+        assert!(!shallow.entries.iter().any(|entry| entry.path == b_key));
+
+        sync_scan_complete(&store, &root, &shallow.entries, false).expect("incomplete sync");
+        assert!(exists(&store, &root.join("a.txt")));
+        assert!(exists(&store, &root.join("sub").join("b.txt")));
+    }
+
+    #[test]
+    fn complete_empty_root_prunes() {
+        let (dir, store) = open_store();
+        let root = dir.path().join("root");
+        fs::create_dir_all(&root).expect("mkdir root");
+        write(&root.join("a.txt"), "a");
+        sync_complete(&store, &root, &scan(&root, 5).entries);
+        assert!(exists(&store, &root.join("a.txt")));
+
+        fs::remove_file(root.join("a.txt")).expect("remove file");
+        let empty = scan(&root, 5);
+        assert!(empty.complete);
+        assert!(empty.entries.is_empty());
+        sync_complete(&store, &root, &empty.entries);
+        assert!(!exists(&store, &root.join("a.txt")));
+    }
+
+    #[test]
+    fn complete_scan_prunes_deleted_nested_file() {
+        let (dir, store) = open_store();
+        let root = dir.path().join("root");
+        fs::create_dir_all(root.join("sub")).expect("mkdir sub");
+        write(&root.join("a.txt"), "a");
+        write(&root.join("sub").join("b.txt"), "b");
+        sync_complete(&store, &root, &scan(&root, 5).entries);
+
+        fs::remove_file(root.join("sub").join("b.txt")).expect("remove nested file");
+        sync_complete(&store, &root, &scan(&root, 5).entries);
+        assert!(!exists(&store, &root.join("sub").join("b.txt")));
+        assert!(exists(&store, &root.join("a.txt")));
+    }
+
+    #[test]
+    fn sibling_root_is_not_pruned() {
+        let (dir, store) = open_store();
+        let root = dir.path().join("root");
+        let sibling = dir.path().join("root2");
+        fs::create_dir_all(&root).expect("mkdir root");
+        fs::create_dir_all(&sibling).expect("mkdir sibling");
+        write(&root.join("a.txt"), "a");
+        write(&sibling.join("a.txt"), "sibling");
+
+        sync_complete(&store, &root, &scan(&root, 5).entries);
+        sync_complete(&store, &sibling, &scan(&sibling, 5).entries);
+
+        fs::remove_file(root.join("a.txt")).expect("remove root file");
+        sync_complete(&store, &root, &scan(&root, 5).entries);
+        assert!(!exists(&store, &root.join("a.txt")));
+        assert!(exists(&store, &sibling.join("a.txt")));
+    }
 }
