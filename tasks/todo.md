@@ -331,14 +331,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Small
   - Status: Complete, recorded 2027-01-02 in `docs/PERFORMANCE.md` (PR #200): 100k paged query p50 43 ms, p95 53 ms, p99 58 ms; insert 735 ms; perf process working set 9.2 MiB; app idle working set 434.8 MiB.
 
-- [ ] Task 33: Update landing-page labels from target to measured only where the measurements exist
+- [x] Task 33: Update landing-page labels from target to measured only where the measurements exist
   - Description: Replace target labels with measured labels only when `PERFORMANCE.md` supports them; keep target labels otherwise.
   - Acceptance: No unmeasured number is shown as measured; every measured number links back to methodology; no invented proof.
   - Verify: Site content review; compare every number to `PERFORMANCE.md`; build and check.
   - Dependencies: Task 32
   - Files likely touched: `site/...`, `docs/PERFORMANCE.md`
   - Scope: Small
-  - Status: Not started.
+  - Status: Complete, recorded 2027-01-02 (PRs #203 and #204). Main and editorial pages mark idle CPU as measured (0.047 s desktop CPU over 5 min) with a PERFORMANCE.md method link; the 1M-file search, 500 GB index, and installer rows remain targets because no matching measurement exists. The terminal variant has no measured claim.
 
 - [ ] Task 34: Close the phase with a clean fuzz run, recorded idle CPU, and only measured public numbers
   - Description: Run the exit checks and update the phase status.
