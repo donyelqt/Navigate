@@ -115,7 +115,7 @@ A test can be Contract with a known gap. The gap is listed separately. A test is
 | `pagination.rs:72` query_paged_second_page_has_more_false | Second page ends | Contract | Preserve |
 | `pagination.rs:82` query_paged_at_end_has_more_false | End has no more | Contract | Preserve |
 | `pagination.rs:91` query_paged_offset_beyond_returns_empty | Offset beyond is empty | Contract | Preserve |
-| `pagination.rs` zero-limit test | Old assertion removed; ignored regression expects empty page and `has_more: false` | Policy | Fixed by store PR; running unit test plus ignored regression |
+| `pagination.rs` zero-limit test | Old assertion removed; regression enabled by test PR #188 expects empty page and `has_more: false` | Policy | Fixed by store PR #184; e2e regression active |
 | `pagination.rs:109` search_paged_first_page | Search page 1 | Contract | Preserve; typo bypass is T02 |
 | `pagination.rs:120` search_paged_second_page | Search page 2 | Contract | Preserve |
 | `pagination.rs:130` search_paged_empty_page_reports_guidance | Empty page reports guidance | Contract | Preserve |
@@ -125,7 +125,7 @@ A test can be Contract with a known gap. The gap is listed separately. A test is
 | `typo.rs:57` find_close_matches_ignores_queries_without_terms | Filters alone do not close-match | Contract | Preserve |
 | `typo.rs:65` query_newest_is_bounded | Limit bounds rows | Contract | Preserve; `usize::MAX` is T04 |
 | `typo.rs:79` query_newest_caps_at_limit | 60 rows capped at 50 | Contract | Preserve |
-| `typo.rs` typo-filter test | Old buggy assertion removed; ignored regression expects only the filtered typo result | Policy | Fixed by typo PR; running unit test plus ignored regression |
+| `typo.rs` typo-filter test | Old buggy assertion removed; regression enabled by test PR #187 expects only the filtered typo result | Policy | Fixed by typo PR #185; e2e regression active |
 | `typo.rs:111` search_reports_guidance_on_empty_result | Empty result reports guidance | Contract | Preserve |
 
 ## IPC and logging
@@ -151,17 +151,14 @@ A test can be Contract with a known gap. The gap is listed separately. A test is
 ## Known gaps
 
 These findings remain unverified or explicitly deferred:
-- T06 33k variables, suffix stats, checkpoint schema: the three `f05_*` tests record the current limits and schema.
-- T07 root `/` and empty key: `f03_root_slash_prune_misses_every_row_currently` and `f03_empty_root_key_deletes_absolute_rows_currently` record the prune.
-- T08 newer and corrupt schema: the two `f07_*` schema tests record accept/fail-open.
-- T09 locked write, sweep first-error, pending outside root, watcher panic, zero queue: the `f04_*` and `f07_locked_write_*` tests record current behavior.
-- T10 organizer folder, list pagination, 512/513: the two desktop tests record current behavior.
-- T11 non-UTF8, symlink, max_files, metadata purge: `f09_*`, `scan_store.rs:522`, and `f02_max_files_*` record current behavior.
-- T12 audit-only gaps: extraction absence, `Store::connection` visibility, and the unreachable `order_records` unwrap are documented, not behavior-pinned.
+
+- T05 content loading: `f07_filter_and_page_results_load_content_unbounded` records the load; deferred until D3/D5 are confirmed.
+- T10 organizer folder, list pagination, 512/513: the two desktop tests record current behavior; blocked by the D5 IPC decision.
+- T11 non-UTF8, symlink, max_files, metadata purge: `f09_*`, `scan_store.rs:522`, and `f02_max_files_*` record current behavior; T11 remains deferred/partially open.
 
 ## Counts
 
-- 31 characterization/contract tests in `crates/core/tests/error_paths.rs`.
+- 30 characterization/contract tests in `crates/core/tests/error_paths.rs` (31 before the stale T04 test was removed in #189).
 - 4 source unit-test modules added by the 30b fixes: `query/mod.rs` (2), `store/mod.rs` (4), `typo/mod.rs` (1), `search/mod.rs` (2).
 - 6 leak tests in `crates/core/tests/logging_leak.rs`.
 - 3 corpus replay tests in `crates/core/tests/fuzz_corpus.rs`.
