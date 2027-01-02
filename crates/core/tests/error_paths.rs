@@ -257,7 +257,7 @@ fn f02_max_files_abort_leaves_index_untouched_and_logs() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn f03_root_slash_prune_misses_every_row_currently() {
+fn f03_root_slash_prunes_only_children() {
     let (_dir, _root, store) = setup_root();
     upsert_all(
         &store,
@@ -267,31 +267,28 @@ fn f03_root_slash_prune_misses_every_row_currently() {
         ],
     );
 
-    // Current behavior: the root key for "/" is "/" and the LIKE prefix
-    // becomes "//%", so nothing is pruned. Characterized; 30b needs root
-    // scoping that handles the filesystem root.
+    // Root "/" uses a "/" prefix, so the scan prunes siblings under the
+    // filesystem root but keeps the listed entry.
     let stats = sync_scan(
         &store,
         Path::new("/"),
         &[entry(PathBuf::from("/a.txt"), 1, 100)],
     )
     .expect("sync /");
-    assert_eq!(stats.removals, 0);
+    assert_eq!(stats.removals, 1);
     assert_eq!(count(&store, "files", "/a.txt"), 1);
-    assert_eq!(count(&store, "files", "/b.txt"), 1);
+    assert_eq!(count(&store, "files", "/b.txt"), 0);
 }
 
 #[test]
-fn f03_empty_root_key_deletes_absolute_rows_currently() {
+fn f03_empty_root_key_is_rejected() {
     let (_dir, _root, store) = setup_root();
     upsert_all(&store, &[record("/a.txt", Some("txt"), 1, 100, None)]);
 
-    // Current API misuse/edge: an empty root key yields prefix "/", which
-    // matches every absolute path. Characterized; callers must not pass an
-    // empty root and 30b needs explicit root validation.
-    let stats = sync_scan(&store, Path::new(""), &[]).expect("sync empty key");
-    assert_eq!(stats.removals, 1);
-    assert_eq!(count(&store, "files", "/a.txt"), 0);
+    // An empty root key is invalid input and must not delete absolute rows.
+    let err = sync_scan(&store, Path::new(""), &[]).expect_err("sync empty key");
+    assert!(matches!(err, rusqlite::Error::InvalidParameterName(_)));
+    assert_eq!(count(&store, "files", "/a.txt"), 1);
 }
 
 #[test]
