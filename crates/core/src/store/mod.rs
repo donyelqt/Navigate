@@ -126,10 +126,15 @@ fn open_inner(path: &Path) -> rusqlite::Result<Store> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     if version < SCHEMA_VERSION {
         let backup = backup_path(path);
-        if version > 0 {
+        let had_backup = version > 0;
+        if had_backup {
             backup_database(&conn, &backup)?;
         }
-        migrate(&conn)?;
+        if let Err(err) = migrate(&conn) {
+            drop(conn);
+            quarantine(path, &backup, had_backup)?;
+            return Err(err);
+        }
     }
     Ok(Store { conn })
 }
@@ -146,6 +151,29 @@ fn backup_database(conn: &Connection, backup: &Path) -> rusqlite::Result<()> {
     }
     let quoted = backup.to_string_lossy().replace('\'', "''");
     conn.execute_batch(&format!("VACUUM INTO '{quoted}'"))?;
+    Ok(())
+}
+
+fn failed_path(path: &Path) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    path.with_extension(format!("db.failed.{nanos}"))
+}
+
+fn quarantine(path: &Path, backup: &Path, had_backup: bool) -> rusqlite::Result<()> {
+    let failed = failed_path(path);
+    match fs::rename(path, &failed) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+    let _ = fs::remove_file(format!("{}-wal", path.display()));
+    let _ = fs::remove_file(format!("{}-shm", path.display()));
+    if had_backup {
+        fs::copy(backup, path)?;
+    }
     Ok(())
 }
 
@@ -1386,5 +1414,45 @@ mod preserve_tests {
             )
             .expect("backup row");
         assert_eq!(old, 1);
+    }
+
+    #[test]
+    fn quarantine_restores_the_backup_when_migration_fails() {
+        let dir = TempDir::new().expect("temp dir");
+        let db = dir.path().join("index.db");
+        {
+            let conn = Connection::open(&db).expect("raw open");
+            conn.pragma_update(None, "user_version", 1)
+                .expect("v1 version");
+            conn.execute("CREATE VIEW files(path) AS SELECT 1", [])
+                .expect("conflicting view");
+        }
+
+        let err = match open(&db) {
+            Ok(_) => panic!("corrupt schema should fail"),
+            Err(err) => err,
+        };
+        assert!(!err.to_string().is_empty());
+
+        let failed: Vec<_> = fs::read_dir(dir.path())
+            .expect("read dir")
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".db.failed."))
+            .collect();
+        assert_eq!(failed.len(), 1, "expected one quarantined copy");
+
+        let raw = Connection::open(&db).expect("open restored");
+        let version: i32 = raw
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("version");
+        assert_eq!(version, 1);
+        let views: i64 = raw
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'view' AND name = 'files'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("view count");
+        assert_eq!(views, 1);
     }
 }
