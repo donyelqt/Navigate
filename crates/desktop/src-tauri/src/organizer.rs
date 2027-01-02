@@ -10,7 +10,7 @@ use std::time::Instant;
 use navigate_core::fingerprint::fingerprint_key;
 use navigate_core::logging::{self, ErrorKind};
 use navigate_core::query::parse_query;
-use navigate_core::scan::{scan_root, FileEntry, ScanOptions};
+use navigate_core::scan::{scan_root, ScanOptions};
 use navigate_core::search::search as core_search;
 use navigate_core::store::{open, FileRecord, Store};
 use serde::{Deserialize, Serialize};
@@ -78,13 +78,13 @@ pub struct ProgressInfo {
 struct Organizer {
     store: Store,
     settings: Settings,
-    progress: ProgressInfo,
 }
 
 /// Shared application state for the organizer commands.
 #[derive(Clone)]
 pub struct OrganizerState {
     inner: Arc<Mutex<Organizer>>,
+    progress: Arc<Mutex<ProgressInfo>>,
 }
 
 impl OrganizerState {
@@ -97,15 +97,12 @@ impl OrganizerState {
         let store = open(db_path).map_err(|_| "could not open the index".to_string())?;
         let settings = load_settings(&store)?;
         Ok(Self {
-            inner: Arc::new(Mutex::new(Organizer {
-                store,
-                settings,
-                progress: ProgressInfo {
-                    indexed: 0,
-                    total: 0,
-                    phase: PHASE_IDLE.to_string(),
-                    error: None,
-                },
+            inner: Arc::new(Mutex::new(Organizer { store, settings })),
+            progress: Arc::new(Mutex::new(ProgressInfo {
+                indexed: 0,
+                total: 0,
+                phase: PHASE_IDLE.to_string(),
+                error: None,
             })),
         })
     }
@@ -116,9 +113,15 @@ impl OrganizerState {
             .map_err(|_| "organizer state is unavailable".to_string())
     }
 
+    fn progress_lock(&self) -> Result<MutexGuard<'_, ProgressInfo>, String> {
+        self.progress
+            .lock()
+            .map_err(|_| "organizer state is unavailable".to_string())
+    }
+
     /// Return the current progress snapshot.
     pub fn get_progress(&self) -> Result<ProgressInfo, String> {
-        Ok(self.lock()?.progress.clone())
+        Ok(self.progress_lock()?.clone())
     }
 
     /// Search indexed files using the core parser and FTS engine.
@@ -236,23 +239,86 @@ impl OrganizerState {
             return Err("organizer state is unavailable".to_string());
         }
 
+        let organizer = self
+            .lock()
+            .map_err(|_| "organizer state is unavailable".to_string())?;
+        let tx = organizer
+            .store
+            .transaction()
+            .map_err(|_| "indexing failed".to_string())?;
+
+        let mut failure: Option<String> = None;
+        let mut removals = 0;
         for chunk in entries.chunks(INDEX_BATCH_SIZE) {
-            if self.index_chunk(chunk).is_err() {
-                self.finish_with_error("indexing failed");
-                return Err("indexing failed".to_string());
+            for entry in chunk {
+                let record = FileRecord {
+                    path: entry.path.to_string_lossy().into_owned(),
+                    name: entry.name.clone(),
+                    ext: entry.ext.clone(),
+                    size_bytes: entry.size_bytes,
+                    mtime_ns: entry.mtime_ns,
+                    kind: entry.kind.clone(),
+                    content_indexed: false,
+                    extract_version: 0,
+                    status: "indexed".to_string(),
+                    content: None,
+                };
+                if Store::upsert_file_in_tx(&tx, &record).is_err() {
+                    failure = Some("indexing failed".to_string());
+                    break;
+                }
+            }
+            if failure.is_some() {
+                break;
+            }
+            if let Ok(mut progress) = self.progress_lock() {
+                progress.indexed = progress.indexed.saturating_add(chunk.len());
             }
         }
 
-        match self.finish_index(&root_key, &entries, total) {
-            Ok(removals) => Ok(IndexSummary {
-                entries: total,
-                removals,
-            }),
-            Err(_) => {
-                self.finish_with_error("indexing failed");
-                Err("indexing failed".to_string())
+        if failure.is_none() {
+            let known: HashSet<String> = entries
+                .iter()
+                .map(|entry| entry.path.to_string_lossy().into_owned())
+                .collect();
+            match Store::prune_root_in_tx(&tx, &root_key, &known) {
+                Ok(count) => removals = count,
+                Err(_) => failure = Some("indexing failed".to_string()),
             }
         }
+
+        if let Some(err) = &failure {
+            if let Ok(mut progress) = self.progress_lock() {
+                progress.phase = PHASE_IDLE.to_string();
+                progress.error = Some(err.clone());
+            }
+            drop(tx);
+            drop(organizer);
+            return Err(err.clone());
+        }
+
+        if tx.commit().is_err() {
+            if let Ok(mut progress) = self.progress_lock() {
+                progress.phase = PHASE_IDLE.to_string();
+                progress.error = Some("indexing failed".to_string());
+            }
+            drop(organizer);
+            return Err("indexing failed".to_string());
+        }
+
+        if let Ok(mut progress) = self.progress_lock() {
+            *progress = ProgressInfo {
+                indexed: total,
+                total,
+                phase: PHASE_IDLE.to_string(),
+                error: None,
+            };
+        }
+        drop(organizer);
+        Ok(IndexSummary {
+            entries: total,
+            removals,
+        })
     }
 
     /// Open an indexed file with the operating system default action.
@@ -309,11 +375,11 @@ impl OrganizerState {
     }
 
     fn begin_scan(&self) -> Result<(), String> {
-        let mut organizer = self.lock()?;
-        if organizer.progress.phase != PHASE_IDLE {
+        let mut progress = self.progress_lock()?;
+        if progress.phase != PHASE_IDLE {
             return Err("index is already running".to_string());
         }
-        organizer.progress = ProgressInfo {
+        *progress = ProgressInfo {
             indexed: 0,
             total: 0,
             phase: PHASE_SCANNING.to_string(),
@@ -323,8 +389,8 @@ impl OrganizerState {
     }
 
     fn begin_indexing(&self, total: usize) -> Result<(), String> {
-        let mut organizer = self.lock()?;
-        organizer.progress = ProgressInfo {
+        let mut progress = self.progress_lock()?;
+        *progress = ProgressInfo {
             indexed: 0,
             total,
             phase: PHASE_INDEXING.to_string(),
@@ -333,51 +399,10 @@ impl OrganizerState {
         Ok(())
     }
 
-    fn index_chunk(&self, chunk: &[FileEntry]) -> Result<(), String> {
-        let mut organizer = self.lock()?;
-        for entry in chunk {
-            let record = FileRecord {
-                path: entry.path.to_string_lossy().into_owned(),
-                name: entry.name.clone(),
-                ext: entry.ext.clone(),
-                size_bytes: entry.size_bytes,
-                mtime_ns: entry.mtime_ns,
-                kind: entry.kind.clone(),
-                content_indexed: false,
-                extract_version: 0,
-                status: "indexed".to_string(),
-                content: None,
-            };
-            organizer
-                .store
-                .upsert_file(&record)
-                .map_err(|_| "indexing failed".to_string())?;
-        }
-        organizer.progress.indexed = organizer.progress.indexed.saturating_add(chunk.len());
-        Ok(())
-    }
-
-    fn finish_index(
-        &self,
-        root_key: &str,
-        entries: &[FileEntry],
-        total: usize,
-    ) -> Result<usize, String> {
-        let mut organizer = self.lock()?;
-        let removals = remove_missing(&organizer.store, root_key, entries)?;
-        organizer.progress = ProgressInfo {
-            indexed: total,
-            total,
-            phase: PHASE_IDLE.to_string(),
-            error: None,
-        };
-        Ok(removals)
-    }
-
     fn finish_with_error(&self, message: &str) {
-        if let Ok(mut organizer) = self.lock() {
-            organizer.progress.phase = PHASE_IDLE.to_string();
-            organizer.progress.error = Some(message.to_string());
+        if let Ok(mut progress) = self.progress_lock() {
+            progress.phase = PHASE_IDLE.to_string();
+            progress.error = Some(message.to_string());
         }
     }
 
@@ -442,54 +467,6 @@ fn validate_path_input(path: &str) -> Result<(), String> {
         return Err("file path must be absolute".to_string());
     }
     Ok(())
-}
-
-fn organizer_root_prefix(root_key: &str) -> Result<String, String> {
-    if root_key.is_empty() {
-        return Err("invalid root key".to_string());
-    }
-    Ok(if root_key == "/" {
-        "/".to_string()
-    } else {
-        like_escape(&format!("{root_key}/"))
-    })
-}
-
-fn remove_missing(store: &Store, root_key: &str, entries: &[FileEntry]) -> Result<usize, String> {
-    let known: HashSet<String> = entries
-        .iter()
-        .map(|entry| entry.path.to_string_lossy().into_owned())
-        .collect();
-    let prefix = organizer_root_prefix(root_key)?;
-    let mut statement = store
-        .connection()
-        .prepare("SELECT path FROM files WHERE path = ?1 OR path LIKE ?2 ESCAPE '\\'")
-        .map_err(|_| "indexing failed".to_string())?;
-    let pattern = format!("{prefix}%");
-    let existing: Vec<String> = statement
-        .query_map([root_key, pattern.as_str()], |row| row.get(0))
-        .map_err(|_| "indexing failed".to_string())?
-        .collect::<Result<Vec<String>, _>>()
-        .map_err(|_| "indexing failed".to_string())?;
-    drop(statement);
-
-    let mut removed = 0;
-    for path in existing {
-        if !known.contains(&path) {
-            store
-                .remove_file(&path)
-                .map_err(|_| "indexing failed".to_string())?;
-            removed += 1;
-        }
-    }
-    Ok(removed)
-}
-
-fn like_escape(value: &str) -> String {
-    value
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_")
 }
 
 fn load_settings(store: &Store) -> Result<Settings, String> {
@@ -611,21 +588,38 @@ mod tests {
     use tempfile::TempDir;
 
     #[test]
-    fn organizer_root_prefix_handles_root_slash_and_empty() {
-        assert_eq!(organizer_root_prefix("/").expect("root /"), "/");
-        assert_eq!(
-            organizer_root_prefix("/data/root").expect("root"),
-            "/data/root/"
-        );
-        assert!(organizer_root_prefix("").is_err());
-    }
-
-    #[test]
-    fn organizer_remove_missing_rejects_empty_root() {
+    fn index_folder_rolls_back_all_writes_when_a_row_fails() {
         let dir = TempDir::new().expect("temp dir");
-        let store = open(&dir.path().join("index.db")).expect("open store");
-        let entries: Vec<FileEntry> = Vec::new();
-        let err = remove_missing(&store, "", &entries).expect_err("empty root");
-        assert_eq!(err, "invalid root key");
+        let root = dir.path().join("root");
+        fs::create_dir_all(&root).expect("mkdir root");
+        fs::write(root.join("aaa-good.txt"), "good").expect("write good");
+        fs::write(root.join("zzz-bad.txt"), "bad").expect("write bad");
+
+        let db = dir.path().join("index.db");
+        let store = open(&db).expect("open store");
+        store
+            .connection()
+            .execute_batch(
+                "CREATE TRIGGER fail_bad BEFORE INSERT ON files
+                 WHEN NEW.path LIKE '%zzz-bad.txt'
+                 BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+            )
+            .expect("create trigger");
+
+        let organizer = OrganizerState::open(&db).expect("open organizer");
+        assert!(organizer
+            .index_folder(root.to_str().expect("root path"))
+            .is_err());
+
+        let listings = organizer.list().expect("list");
+        assert!(
+            listings
+                .iter()
+                .all(|file| !file.path.ends_with("aaa-good.txt")),
+            "good row survived rollback: {listings:?}"
+        );
+        let progress = organizer.get_progress().expect("progress");
+        assert_eq!(progress.phase, PHASE_IDLE);
+        assert_eq!(progress.error.as_deref(), Some("indexing failed"));
     }
 }
