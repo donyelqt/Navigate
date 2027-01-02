@@ -115,7 +115,7 @@ A test can be Contract with a known gap. The gap is listed separately. A test is
 | `pagination.rs:72` query_paged_second_page_has_more_false | Second page ends | Contract | Preserve |
 | `pagination.rs:82` query_paged_at_end_has_more_false | End has no more | Contract | Preserve |
 | `pagination.rs:91` query_paged_offset_beyond_returns_empty | Offset beyond is empty | Contract | Preserve |
-| `pagination.rs:100` query_paged_zero_limit_reports_has_more | Zero limit reports has_more | Bug-encoding | Replace with the T03 zero-limit policy |
+| `pagination.rs` zero-limit test | Old assertion removed; regression enabled by test PR #188 expects empty page and `has_more: false` | Policy | Fixed by store PR #184; e2e regression active |
 | `pagination.rs:109` search_paged_first_page | Search page 1 | Contract | Preserve; typo bypass is T02 |
 | `pagination.rs:120` search_paged_second_page | Search page 2 | Contract | Preserve |
 | `pagination.rs:130` search_paged_empty_page_reports_guidance | Empty page reports guidance | Contract | Preserve |
@@ -125,7 +125,7 @@ A test can be Contract with a known gap. The gap is listed separately. A test is
 | `typo.rs:57` find_close_matches_ignores_queries_without_terms | Filters alone do not close-match | Contract | Preserve |
 | `typo.rs:65` query_newest_is_bounded | Limit bounds rows | Contract | Preserve; `usize::MAX` is T04 |
 | `typo.rs:79` query_newest_caps_at_limit | 60 rows capped at 50 | Contract | Preserve |
-| `typo.rs:97` search_falls_back_to_typo_matches | Typo fallback ignores `type:exe` | Bug-encoding | Replace with the T02 filter policy |
+| `typo.rs` typo-filter test | Old buggy assertion removed; regression enabled by test PR #187 expects only the filtered typo result | Policy | Fixed by typo PR #185; e2e regression active |
 | `typo.rs:111` search_reports_guidance_on_empty_result | Empty result reports guidance | Contract | Preserve |
 
 ## IPC and logging
@@ -140,31 +140,30 @@ A test can be Contract with a known gap. The gap is listed separately. A test is
 | `crates/core/tests/fuzz_corpus.rs` (3 tests) | Corpus replay and tier-1 oracles | Contract | Preserve |
 | `crates/desktop/src-tauri/src/lib.rs` logging test | IPC error text not stored | Contract | Preserve |
 
+## Fixed in 30b
+
+- T01 control characters are rejected by `parse_query` before FTS5.
+- T02 typo fallback applies type/size/date filters.
+- T03 zero limit returns empty with `has_more: false`; typo fallback pages and applies filters.
+- T04 `query_newest` caps at 1000 rows.
+- T13 overflow and impossible dates are rejected, not skipped.
+
 ## Known gaps
 
-These findings have characterization coverage but no test that asserts the fixed behavior:
+These findings remain unverified or explicitly deferred:
 
-- T01 NUL/control query: `f06_nul_in_query_is_an_fts_error_and_a_tracked_finding` records the error, not the fix.
-- T02 typo filter bypass: `typo.rs:97` and `f07_typo_fallback_ignores_filters_currently` record the bypass.
-- T03 zero limit and typo pagination: `pagination.rs:100` and `f07_search_paged_pages_do_not_overlap_and_past_end_is_empty` record current behavior.
-- T04 `query_newest(usize::MAX)`: `f07_query_newest_with_max_usize_is_unbounded_currently` records the unbounded result.
-- T05 content loading: `f07_filter_and_page_results_load_content_unbounded` records the load.
-- T06 33k variables, suffix stats, checkpoint schema: the three `f05_*` tests record the current limits and schema.
-- T07 root `/` and empty key: `f03_root_slash_prune_misses_every_row_currently` and `f03_empty_root_key_deletes_absolute_rows_currently` record the prune.
-- T08 newer and corrupt schema: the two `f07_*` schema tests record accept/fail-open.
-- T09 locked write, sweep first-error, pending outside root, watcher panic, zero queue: the `f04_*` and `f07_locked_write_*` tests record current behavior.
-- T10 organizer folder, list pagination, 512/513: the two desktop tests record current behavior.
-- T11 non-UTF8, symlink, max_files, metadata purge: `f09_*`, `scan_store.rs:522`, and `f02_max_files_*` record current behavior.
-- T12 audit-only gaps: extraction absence, `Store::connection` visibility, and the unreachable `order_records` unwrap are documented, not behavior-pinned.
-- T13 overflow skip: `f06_overflow_filters_are_skipped_without_panic` records the silent skip after the 30a panic fix.
+- T05 content loading: `f07_filter_and_page_results_load_content_unbounded` records the load; deferred until D3/D5 are confirmed.
+- T10 organizer folder, list pagination, 512/513: the two desktop tests record current behavior; blocked by the D5 IPC decision.
+- T11 non-UTF8, symlink, max_files, metadata purge: `f09_*`, `scan_store.rs:522`, and `f02_max_files_*` record current behavior; T11 remains deferred/partially open.
 
 ## Counts
 
-- 34 characterization/contract tests in `crates/core/tests/error_paths.rs`.
+- 32 characterization/contract tests in `crates/core/tests/error_paths.rs` (33 before the stale T04 test was removed in #189).
+- 4 source unit-test modules added by the 30b fixes: `query/mod.rs` (2), `store/mod.rs` (4), `typo/mod.rs` (1), `search/mod.rs` (2).
 - 6 leak tests in `crates/core/tests/logging_leak.rs`.
 - 3 corpus replay tests in `crates/core/tests/fuzz_corpus.rs`.
 - 4 organizer/IPC tests in `crates/desktop/src-tauri/tests/error_paths.rs`.
 - 1 IPC logging test in `crates/desktop/src-tauri/src/lib.rs`.
-- Existing contract suites: `scan_store.rs` (29 test functions), `sweep.rs` (7), `reconcile.rs` (4), `watch.rs` (9), `pagination.rs` (8), `typo.rs` (8), `filters.rs` (7), `query.rs` (12), `search_hostile.rs` (7), `store_contract.rs` (12), `fingerprint_contract.rs` (7).
+- Existing contract suites: `scan_store.rs` (30 test functions), `sweep.rs` (7), `reconcile.rs` (4), `watch.rs` (9), `pagination.rs` (8), `typo.rs` (8), `filters.rs` (7), `query.rs` (12), `search_hostile.rs` (7), `store_contract.rs` (12), `fingerprint_contract.rs` (7).
 
-No code changes are made by this unit. The matrix is the pin for units 2 through 8.
+This matrix is updated for the 30b source fixes. Remaining gaps are listed above; T05, T10, and T11 stay open or deferred. T12 is audit-only, as recorded in `docs/decisions/30b.md`.
