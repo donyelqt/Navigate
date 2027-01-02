@@ -415,14 +415,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
 
 ## Phase 8 — Android spike (P2, gated)
 
-- [ ] Task 41: Write exit criteria, then scaffold the UniFFI bridge and Kotlin shell with external storage access
+- [x] Task 41: Write exit criteria, then scaffold the UniFFI bridge and Kotlin shell with external storage access
   - Description: Define success/kill criteria before the spike; add the UniFFI bridge, Kotlin shell, and external storage access via scoped storage or the documented permission path.
   - Acceptance: Exit criteria are written before coding; the scaffold builds; storage access follows the chosen OS path; the spike can scan a test folder.
   - Verify: Exit-criteria document; build; scan a test folder; inspect permission/storage behavior.
   - Dependencies: Tasks 12, 19, 24, and 29 (all prior phase close-outs), plus the recorded P1 Android decision in tasks/plan.md
   - Files likely touched: `crates/ffi`, Kotlin app, Android manifest/gradle files
   - Scope: Large
-  - Status: Not started.
+  - Status: Complete 2027-01-02. Exit criteria in `docs/android-spike.md` merged before scaffold coding. `crates/ffi` UniFFI bridge (scan_folder) plus Kotlin Activity/Gradle project builds (`assembleDebug`); Android 16 x86_64 emulator scanned 12 files in `/sdcard/Download/navtest` and showed `scanned 12 files (complete=true)` with MANAGE_EXTERNAL_STORAGE. Native libs built for x86_64 and arm64-v8a. Build notes in `android/README.md`.
 
 - [ ] Task 42: Measure scan rate, battery cost per sweep, and search p95 at 100k files on a mid-range phone
   - Description: Run the spike against the written exit criteria on a mid-range device; record scan rate, battery cost per sweep, and search p95 at 100k files.
@@ -431,7 +431,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Dependencies: Task 41
   - Files likely touched: `docs/...`, Android benchmark notes, benchmark code
   - Scope: Medium
-  - Status: Not started.
+  - Status: Blocked 2027-01-02. No physical mid-range phone is attached; only an Android 16 x86_64 emulator is available. Emulator results can validate code paths but cannot satisfy the mid-range device or battery criteria in `docs/android-spike.md`.
 
 - [ ] Task 43: Decide ship, narrow, or kill, with the numbers recorded either way
   - Description: Compare the measurements to the exit criteria and make a clear decision.
