@@ -1,6 +1,6 @@
 //! Integration tests for the public store contract.
 
-use navigate_core::store::{open, FileRecord, Store};
+use navigate_core::store::{open, Checkpoint, FileRecord, Store};
 use tempfile::TempDir;
 
 fn open_temp() -> (TempDir, Store) {
@@ -335,15 +335,25 @@ fn checkpoint_roundtrips_and_is_clearable() {
 
     assert!(store.get_checkpoint("root").expect("get missing").is_none());
 
-    store.save_checkpoint("root", "b.txt").expect("save");
+    store
+        .save_checkpoint(&checkpoint("root", 2, "abcd", false, 2))
+        .expect("save");
     let stored = store.get_checkpoint("root").expect("get").expect("present");
     assert_eq!(stored.root, "root");
-    assert_eq!(stored.cursor, "b.txt");
+    assert_eq!(stored.committed, 2);
+    assert_eq!(stored.prefix_fingerprint, "abcd");
+    assert!(!stored.complete);
+    assert_eq!(stored.batch_size, 2);
     assert!(stored.updated_at > 0);
 
-    store.save_checkpoint("root", "c.txt").expect("overwrite");
+    store
+        .save_checkpoint(&checkpoint("root", 3, "beef", true, 4))
+        .expect("overwrite");
     let stored = store.get_checkpoint("root").expect("get").expect("present");
-    assert_eq!(stored.cursor, "c.txt");
+    assert_eq!(stored.committed, 3);
+    assert_eq!(stored.prefix_fingerprint, "beef");
+    assert!(stored.complete);
+    assert_eq!(stored.batch_size, 4);
 
     store.clear_checkpoint("root").expect("clear");
     assert!(store
@@ -352,18 +362,40 @@ fn checkpoint_roundtrips_and_is_clearable() {
         .is_none());
 }
 
+fn checkpoint(
+    root: &str,
+    committed: usize,
+    prefix_fingerprint: &str,
+    complete: bool,
+    batch_size: usize,
+) -> Checkpoint {
+    Checkpoint {
+        root: root.to_string(),
+        committed,
+        prefix_fingerprint: prefix_fingerprint.to_string(),
+        complete,
+        batch_size,
+        updated_at: 0,
+    }
+}
+
 #[test]
 fn checkpoint_survives_reopen_and_missing_root_is_not_an_error() {
     let dir = TempDir::new().expect("temp dir");
     let path = dir.path().join("index.db");
     {
         let store = open(&path).expect("open");
-        store.save_checkpoint("root", "z.txt").expect("save");
+        store
+            .save_checkpoint(&checkpoint("root", 1, "00", false, 1))
+            .expect("save");
     }
 
     let store = open(&path).expect("reopen");
     let stored = store.get_checkpoint("root").expect("get").expect("present");
-    assert_eq!(stored.cursor, "z.txt");
+    assert_eq!(stored.committed, 1);
+    assert_eq!(stored.prefix_fingerprint, "00");
+    assert!(!stored.complete);
+    assert_eq!(stored.batch_size, 1);
 
     store.clear_checkpoint("absent").expect("clear missing");
     assert!(store

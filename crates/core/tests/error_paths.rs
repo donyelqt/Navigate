@@ -18,7 +18,8 @@ use navigate_core::change::{apply_change, Change, ChangeQueue};
 use navigate_core::fingerprint::fingerprint_key;
 use navigate_core::query::{parse_query, QueryPart};
 use navigate_core::scan::{
-    scan_cursor, scan_files, scan_options, sync_scan, sync_scan_resumable, FileEntry, ScanOptions,
+    checkpoint_for, scan_files, scan_options, sync_scan, sync_scan_resumable, FileEntry,
+    ScanOptions,
 };
 use navigate_core::search::search_paged;
 use navigate_core::store::{open, FileRecord, Store};
@@ -490,7 +491,7 @@ fn f04_queue_zero_capacity_rejects_everything() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn f05_resumable_33k_paths_hits_the_sqlite_variable_limit() {
+fn f05_resumable_33k_paths_survives_chunked_lookups() {
     let (_dir, root, store) = setup_root();
     let mut entries = Vec::with_capacity(33_000);
     for index in 0..33_000usize {
@@ -525,18 +526,14 @@ fn f05_resumable_33k_paths_hits_the_sqlite_variable_limit() {
 
     let root_key = fingerprint_key(&root.to_string_lossy());
     store
-        .save_checkpoint(&root_key, &scan_cursor(&entries, entries.len()))
+        .save_checkpoint(&checkpoint_for(&root_key, &entries, 16_500, 100))
         .expect("save checkpoint");
 
-    // Current behavior: indexed_at_map builds one IN list for every path and
-    // fails past SQLite's variable limit. 30b must chunk this lookup.
-    let error = sync_scan_resumable(&store, &root, &entries, 100)
-        .expect_err("expected variable-limit error");
-    let message = error.to_string().to_lowercase();
-    assert!(
-        message.contains("variable") || message.contains("too many"),
-        "unexpected error: {error}"
-    );
+    // indexed_at_map must chunk the IN lists instead of one 33k-variable
+    // statement, which exceeds SQLite's variable limit.
+    let stats = sync_scan_resumable(&store, &root, &entries, 100).expect("resumable scan");
+    assert_eq!(stats.resumed_from, 16_500);
+    assert_eq!(stats.entries, 33_000);
 }
 
 #[test]
@@ -553,7 +550,7 @@ fn f05_resumable_stats_cover_only_the_resumed_suffix() {
     // Checkpoint a valid prefix of two entries; then change only the suffix.
     let root_key = fingerprint_key(&root.to_string_lossy());
     store
-        .save_checkpoint(&root_key, &scan_cursor(&original, 2))
+        .save_checkpoint(&checkpoint_for(&root_key, &original, 2, 2))
         .expect("save checkpoint");
 
     let mut changed = original.clone();
