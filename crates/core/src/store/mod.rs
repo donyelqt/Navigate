@@ -182,6 +182,50 @@ pub struct Store {
 }
 
 impl Store {
+    /// Whether `path` is present in the `files` table.
+    ///
+    /// Curated read used by open and reveal resolution.
+    pub fn is_indexed(&self, path: &str) -> rusqlite::Result<bool> {
+        self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM files WHERE path = ?1)",
+            [path],
+            |row| row.get(0),
+        )
+    }
+
+    /// Read every persisted settings row in key order.
+    ///
+    /// Curated read used by the organizer when loading settings.
+    pub fn load_settings(&self) -> rusqlite::Result<Vec<(String, String)>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT key, value FROM settings ORDER BY key")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect()
+    }
+
+    /// Write both settings rows in one transaction.
+    ///
+    /// Curated write used by the organizer when saving settings.
+    pub fn save_settings(&self, compact: bool, theme: &str) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        {
+            let mut statement = tx.prepare(
+                "INSERT INTO settings(key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            )?;
+            statement.execute(params!["compact", if compact { "true" } else { "false" }])?;
+            statement.execute(params!["theme", theme])?;
+        }
+        tx.commit()
+    }
+
+    /// Raw connection for fuzz and audit oracles.
+    ///
+    /// Test-only path: production code must use the curated read and write
+    /// methods on [`Store`]. Hidden from generated docs to keep the public API
+    /// curated.
+    #[doc(hidden)]
     pub fn connection(&self) -> &Connection {
         &self.conn
     }
@@ -1454,5 +1498,94 @@ mod preserve_tests {
             )
             .expect("view count");
         assert_eq!(views, 1);
+    }
+}
+
+#[cfg(test)]
+mod curated_api_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn open_store() -> (TempDir, Store) {
+        let dir = TempDir::new().expect("temp dir");
+        let store = open(&dir.path().join("index.db")).expect("open store");
+        (dir, store)
+    }
+
+    fn record(path: &str) -> FileRecord {
+        FileRecord {
+            path: path.to_string(),
+            name: "a.txt".to_string(),
+            ext: Some("txt".to_string()),
+            size_bytes: 10,
+            mtime_ns: 100,
+            kind: "file".to_string(),
+            content_indexed: false,
+            extract_version: 7,
+            status: "indexed".to_string(),
+            content: None,
+        }
+    }
+
+    #[test]
+    fn curated_settings_round_trip_in_one_transaction() {
+        let (_dir, store) = open_store();
+        assert!(store.load_settings().expect("empty settings").is_empty());
+
+        store.save_settings(true, "dark").expect("save settings");
+        assert_eq!(
+            store.load_settings().expect("load settings"),
+            vec![
+                ("compact".to_string(), "true".to_string()),
+                ("theme".to_string(), "dark".to_string()),
+            ]
+        );
+
+        store
+            .save_settings(false, "light")
+            .expect("update settings");
+        assert_eq!(
+            store.load_settings().expect("load settings"),
+            vec![
+                ("compact".to_string(), "false".to_string()),
+                ("theme".to_string(), "light".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn settings_write_rolls_back_both_rows() {
+        let (_dir, store) = open_store();
+        store.save_settings(true, "dark").expect("seed settings");
+        store
+            .connection()
+            .execute_batch(
+                "CREATE TRIGGER fail_theme BEFORE UPDATE OF value ON settings
+                 WHEN NEW.key = 'theme'
+                 BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+            )
+            .expect("create trigger");
+
+        let err = store
+            .save_settings(false, "light")
+            .expect_err("reject update");
+        assert!(!err.to_string().is_empty());
+        assert_eq!(
+            store.load_settings().expect("load settings"),
+            vec![
+                ("compact".to_string(), "true".to_string()),
+                ("theme".to_string(), "dark".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn is_indexed_reflects_the_files_table() {
+        let (_dir, store) = open_store();
+        assert!(!store.is_indexed("/data/a.txt").expect("missing path"));
+
+        store.upsert_file(&record("/data/a.txt")).expect("insert");
+        assert!(store.is_indexed("/data/a.txt").expect("indexed path"));
+        assert!(!store.is_indexed("/data/missing.txt").expect("missing path"));
     }
 }
