@@ -12,7 +12,7 @@ Audit-only diff. Behavior frozen except a contained crash fix (checked i64 arith
 
 Fixes land one file per PR, each with a fresh verifier and green CI, then squash
 merge. Characterization tests that pinned old buggy behavior were removed or
-ignored by prep PRs #179-#182; the re-enabled regressions are PRs #187 and #188.
+ignored by prep PRs #179-#182; the re-enabled regressions are PRs #187, #188, and #196.
 
 - T01 control characters: `parse_query` rejects NUL/control chars before FTS5
   (PR #183). T13 i64 overflow and impossible dates (including leap years) are
