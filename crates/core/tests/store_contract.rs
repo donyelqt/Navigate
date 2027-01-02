@@ -11,14 +11,14 @@ fn open_temp() -> (TempDir, Store) {
 }
 
 #[test]
-fn open_creates_the_v2_schema_with_wal_and_fts5() {
+fn open_creates_the_v3_schema_with_wal_and_fts5() {
     let (_dir, store) = open_temp();
     let conn = store.connection();
 
     let version: i32 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("read user_version");
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
 
     for table in ["files", "texts", "files_fts", "checkpoint", "settings"] {
         let exists: i64 = conn
@@ -29,6 +29,28 @@ fn open_creates_the_v2_schema_with_wal_and_fts5() {
             )
             .expect("check table");
         assert_eq!(exists, 1, "{table} missing");
+    }
+
+    let checkpoint_columns: Vec<String> = conn
+        .prepare("PRAGMA table_info(checkpoint)")
+        .expect("prepare checkpoint pragma")
+        .query_map([], |row| row.get::<_, String>(1))
+        .expect("read checkpoint columns")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("collect checkpoint columns");
+    for column in [
+        "root",
+        "cursor",
+        "committed",
+        "prefix_fingerprint",
+        "complete",
+        "batch_size",
+        "updated_at",
+    ] {
+        assert!(
+            checkpoint_columns.iter().any(|name| name == column),
+            "missing checkpoint column {column}"
+        );
     }
 
     let journal_mode: String = conn
@@ -73,7 +95,7 @@ fn open_is_idempotent_and_preserves_rows() {
         .connection()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("read user_version");
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
 
     let rows: i64 = store
         .connection()
