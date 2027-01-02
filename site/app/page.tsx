@@ -1,4 +1,5 @@
 import "./reference.css";
+import ReferenceCanvas from "./ReferenceCanvas";
 
 const DOWNLOAD =
   "https://github.com/donyelqt/Navigate/releases/download/v0.1.1/Navigate_0.1.1_x64-setup.exe";
@@ -9,6 +10,9 @@ export default function ReferenceVariant() {
   return (
     <main className="variant-reference">
       <header className="hero" id="top">
+        <div className="hero-field" aria-hidden="true">
+          <ReferenceCanvas />
+        </div>
         <div className="container hero-corner">
           <a className="wordmark" href="/">
             navigate
