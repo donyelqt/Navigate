@@ -32,7 +32,7 @@ jobs:
         working-directory: crates/desktop/src-tauri
         run: |
           $version = "${{ github.ref_name }}".TrimStart("v")
-          if ($version -notmatch '^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$') {
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
             throw "tag must be a semver version: ${{ github.ref_name }}"
           }
           $config = @{ version = $version } | ConvertTo-Json -Compress
