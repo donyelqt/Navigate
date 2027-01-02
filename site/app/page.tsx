@@ -23,9 +23,9 @@ export default function ReferenceVariant() {
           keystroke away.
         </p>
         <p className="warning">
-          <strong>pre-product.</strong> the numbers below are targets, not
-          benchmarks. nothing ships until they are measured on real hardware
-          and published with methodology.
+          <strong>pre-product.</strong> most numbers below are targets, not
+          benchmarks. a measured row is marked measured and links to the
+          hardware and method used.
         </p>
         <div className="actions">
           <a className="button primary" href="/terminal">
@@ -97,14 +97,14 @@ export default function ReferenceVariant() {
       <section id="targets" className="container band">
         <h2>targets, not benchmarks</h2>
         <p className="honest-note" style={{ marginBlockStart: "12px" }}>
-          every number here is a design goal. when one is measured it moves to
-          the measured list with the hardware and method used.
+          every number here is a design goal until measured. measured rows say
+          so and link to the hardware and method used.
         </p>
         <table style={{ marginBlockStart: "26px" }}>
           <thead>
             <tr>
               <th>goal</th>
-              <th>target</th>
+              <th>target / measured</th>
             </tr>
           </thead>
           <tbody>
@@ -122,7 +122,12 @@ export default function ReferenceVariant() {
             </tr>
             <tr>
               <td className="first">idle cpu</td>
-              <td>zero. the queue does not spin.</td>
+              <td>
+                measured: 0.047 s desktop CPU over 5 min{" "}
+                <a href="https://github.com/donyelqt/Navigate/blob/main/docs/PERFORMANCE.md">
+                  method
+                </a>
+              </td>
             </tr>
           </tbody>
         </table>
