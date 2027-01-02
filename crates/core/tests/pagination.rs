@@ -129,7 +129,6 @@ fn search_paged_empty_page_reports_guidance() {
 }
 
 #[test]
-#[ignore = "pending fix PR: zero limit must be empty with has_more false"]
 fn query_paged_zero_limit_returns_empty_without_has_more() {
     let (_dir, store) = setup();
     let q = parse_query("type:pdf").expect("parse query");
