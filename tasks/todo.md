@@ -362,23 +362,23 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Large
   - Status: Complete 2027-01-02 (PRs #209, #210, #211, #212). Tag `v0.1.0` built and published a release named "Navigate v0.1.0 (unsigned)" with `Navigate_0.1.0_x64-setup.exe` and `SHA256SUMS.txt`; downloaded installer SHA256 matched the checksum. Clean-VM install remains Task 36.
 
-- [ ] Task 36: Test clean-VM install, upgrade from the previous version, and uninstall behavior
+- [x] Task 36: Test clean-VM install, upgrade from the previous version, and uninstall behavior
   - Description: Install on a clean VM, upgrade from the prior release, and uninstall; record what happens to the data directory.
   - Acceptance: Install and first run succeed; upgrade preserves or intentionally resets data per documented behavior; uninstall behavior is confirmed and documented; checksums verify on a clean machine, not just the build machine.
   - Verify: Clean-VM run; upgrade run; uninstall run; checksum verification; record results and dates.
   - Dependencies: Task 35
   - Files likely touched: `docs/...`, `tasks/index.md`, release artifacts notes
   - Scope: Medium
-  - Status: Partially verified 2027-01-02. Clean windows-latest runner run 53301925291 passed checksum verification, silent install, and silent uninstall; local host install/launch/uninstall passed and user data under `%APPDATA%\com.donelqt.navigate` remained. Upgrade is not yet tested because v0.1.0 is the first release; the next release must test install-over-prior-version data preservation. Evidence: `docs/release-verification.md`.
+  - Status: Complete 2027-01-02. Clean windows-latest run 53301925291 passed checksum, silent install, and silent uninstall; upgrade run 53304686003 installed v0.1.1 over v0.1.0, preserved app data sentinel, and uninstalled while retaining app data. Local host install/launch/uninstall also passed. Evidence: `docs/release-verification.md`.
 
-- [ ] Task 37: Close the phase with a downloadable installer, verifying checksums on a clean machine, and documented uninstall behavior
+- [x] Task 37: Close the phase with a downloadable installer, verifying checksums on a clean machine, and documented uninstall behavior
   - Description: Run the exit checks and update the phase status.
   - Acceptance: The release workflow produces artifacts; a clean VM installs and verifies; checksums verify on the clean machine; uninstall behavior is documented and confirmed.
   - Verify: Release artifacts, clean-VM logs, checksum output, uninstall notes, and a final read of the docs.
   - Dependencies: Tasks 35-36
   - Files likely touched: `.github/workflows/release.yml`, `docs/...`, `tasks/index.md`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Complete 2027-01-02. v0.1.0 and v0.1.1 releases published; clean-runner checksum/install/uninstall/upgrade passed (runs 53301925291 and 53304686003); uninstall keeps app data and is documented in `docs/release-verification.md`; Phase 06 verified.
 
 **Checkpoint:** the release workflow produces artifacts; a clean VM installs and verifies; uninstall leaves the data directory behavior documented.
 
