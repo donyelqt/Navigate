@@ -322,14 +322,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Medium
   - Status: Complete, recorded 2027-01-02 in `docs/PERFORMANCE.md` (PR #197). Startup cold 1,657 ms, warm 470-504 ms; first index 1,503 files in 431 ms; progress monotonic and honest; idle CPU 0.047 s app and 2.67 s including WebView2 over 303,528 ms.
 
-- [ ] Task 32: Fill `docs/PERFORMANCE.md` with measured numbers, hardware, method, corpus, and percentiles
+- [x] Task 32: Fill `docs/PERFORMANCE.md` with measured numbers, hardware, method, corpus, and percentiles
   - Description: Record measured p50/p95/p99, memory, errors, and environment for the claims that are ready.
   - Acceptance: Every number has hardware, method, corpus, and date; no unmeasured target is presented as measured; the file is readable and reproducible.
   - Verify: Read through every number; rerun one or two measurements; check labels; compare with task claims.
   - Dependencies: Task 31
   - Files likely touched: `docs/PERFORMANCE.md`
   - Scope: Small
-  - Status: Not started.
+  - Status: Complete, recorded 2027-01-02 in `docs/PERFORMANCE.md` (PR #200): 100k paged query p50 43 ms, p95 53 ms, p99 58 ms; insert 735 ms; perf process working set 9.2 MiB; app idle working set 434.8 MiB.
 
 - [ ] Task 33: Update landing-page labels from target to measured only where the measurements exist
   - Description: Replace target labels with measured labels only when `PERFORMANCE.md` supports them; keep target labels otherwise.
