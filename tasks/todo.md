@@ -384,32 +384,32 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
 
 ## Phase 7 — Landing page
 
-- [ ] Task 38: Build or review the three variants, choose a winner, and promote it to `/`
+- [x] Task 38: Build or review the three variants, choose a winner, and promote it to `/`
   - Description: Review the existing variants in live mode, choose one, and promote it to `/`; retire or keep variants under `/variants`.
   - Acceptance: Three variants exist and build; the winner is chosen with a reason; the winner is at `/`; the choice and date are recorded; the other routes behave as documented.
   - Verify: Live review of all three; build; route check; record the winner in `tasks/index.md`.
   - Dependencies: Task 4
   - Files likely touched: `site/...`, `tasks/index.md`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Complete 2027-01-02. One site, three linked pages sharing the Blood Lang taste: `/` is the main Reference page with the WebGL hero; `/editorial` is the story page; `/terminal` is the live search demo page. All three build and return 200. Chosen structure recorded in `tasks/index.md`.
 
-- [ ] Task 39: Enforce zero third-party requests, no external fonts, target/measured labels, and accessibility
+- [x] Task 39: Enforce zero third-party requests, no external fonts, target/measured labels, and accessibility
   - Description: Enforce the site rules, check accessibility, and ensure every number is labeled.
   - Acceptance: No third-party requests in a browser network log; no external fonts; every number is target or measured; accessibility passes or has an honest remaining-items list.
   - Verify: Build/config review; browser network log; Lighthouse a11y or manual audit; content review for labels.
   - Dependencies: Task 38
   - Files likely touched: `site/...`, `tasks/index.md`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Complete 2027-01-02. Production HTML has 0 external script/link resources; fonts are system stacks only. Numbers are labeled target or measured; measured rows link to `docs/PERFORMANCE.md`. Manual a11y check covers heading order, visible labels, focus-visible, and decorative canvas `aria-hidden`.
 
-- [ ] Task 40: Close the phase with a successful Vercel deploy from `main`, a clean network log, and a named winner
+- [x] Task 40: Close the phase with a successful Vercel deploy from `main`, a clean network log, and a named winner
   - Description: Run the exit checks and update the phase status.
   - Acceptance: Vercel deploy from `main` succeeds with `site/` as root; the deployed site has no third-party requests; the winner is named with a date; every number is labeled.
   - Verify: Deploy URL, network log, build check, content review, and index update.
   - Dependencies: Tasks 38-39
   - Files likely touched: `site/...`, `tasks/index.md`, `.github/workflows/ci.yml`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Complete 2027-01-02. Vercel project `navigate` linked to `donyelqt/Navigate`, root `site/`; production deploy from main commit `69da3df`; live at `https://navigate-doniele-arys-antonios-projects.vercel.app/`; `/`, `/editorial`, `/terminal` return 200 with 0 external scripts/styles. Main page named as the primary page.
 
 **Checkpoint:** the deployed site has no third-party requests, every number is labeled, and the winner is recorded with a date.
 
