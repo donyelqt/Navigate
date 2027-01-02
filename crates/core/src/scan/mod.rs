@@ -123,8 +123,9 @@ pub fn scan_options(options: &ScanOptions) -> io::Result<Vec<FileEntry>> {
 /// Scan a root and report whether the walk covered it completely.
 ///
 /// `complete` is false when a subdirectory was below `max_depth` and was not
-/// descended. Callers must not prune on an incomplete scan. Filesystem errors
-/// are returned as errors, not as an incomplete result.
+/// descended, or when `max_depth` is zero. Callers must not prune on an
+/// incomplete scan. Filesystem errors are returned as errors, not as an
+/// incomplete result.
 pub fn scan_root(options: &ScanOptions) -> io::Result<ScanOutcome> {
     let started = Instant::now();
     match scan_inner(options) {
@@ -610,6 +611,12 @@ fn walk(
     files: &mut Vec<FileEntry>,
     truncated: &mut bool,
 ) -> io::Result<()> {
+    if max_depth == 0 {
+        // A zero-depth scan covers nothing. Mark it incomplete even when the
+        // root has no subdirectories so callers cannot prune on it.
+        *truncated = true;
+        return Ok(());
+    }
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let meta = entry.metadata()?;
@@ -621,10 +628,6 @@ fn walk(
             continue;
         }
         if meta.is_dir() {
-            if max_depth == 0 {
-                // A depth-zero scan is complete by definition: the root only.
-                continue;
-            }
             if depth + 1 < max_depth {
                 walk(
                     &path,
@@ -738,6 +741,43 @@ mod scope_tests {
         sync_scan_complete(&store, &root, &shallow.entries, false).expect("incomplete sync");
         assert!(exists(&store, &root.join("a.txt")));
         assert!(exists(&store, &root.join("sub").join("b.txt")));
+    }
+
+    #[test]
+    fn zero_depth_scan_is_incomplete_and_does_not_prune() {
+        let (dir, store) = open_store();
+        let root = dir.path().join("root");
+        fs::create_dir_all(root.join("sub")).expect("mkdir sub");
+        write(&root.join("a.txt"), "a");
+        write(&root.join("sub").join("b.txt"), "b");
+
+        sync_complete(&store, &root, &scan(&root, 5).entries);
+
+        let zero = scan(&root, 0);
+        assert!(!zero.complete);
+        assert_eq!(zero.truncation, Some(ScanTruncation::MaxDepth));
+        assert!(zero.entries.is_empty());
+
+        sync_scan_complete(&store, &root, &zero.entries, false).expect("incomplete sync");
+        assert!(exists(&store, &root.join("a.txt")));
+        assert!(exists(&store, &root.join("sub").join("b.txt")));
+    }
+
+    #[test]
+    fn zero_depth_flat_root_is_incomplete_and_does_not_prune() {
+        let (dir, store) = open_store();
+        let root = dir.path().join("root");
+        fs::create_dir_all(&root).expect("mkdir root");
+        write(&root.join("a.txt"), "a");
+        sync_complete(&store, &root, &scan(&root, 5).entries);
+
+        let zero = scan(&root, 0);
+        assert!(!zero.complete);
+        assert_eq!(zero.truncation, Some(ScanTruncation::MaxDepth));
+        assert!(zero.entries.is_empty());
+
+        sync_scan_complete(&store, &root, &zero.entries, false).expect("incomplete sync");
+        assert!(exists(&store, &root.join("a.txt")));
     }
 
     #[test]
