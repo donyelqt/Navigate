@@ -2,8 +2,9 @@
 
 use std::collections::HashSet;
 use std::fmt;
-use std::path::Path;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
@@ -114,10 +115,38 @@ pub fn open(path: &Path) -> rusqlite::Result<Store> {
 
 fn open_inner(path: &Path) -> rusqlite::Result<Store> {
     let conn = Connection::open(path)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    let version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version > SCHEMA_VERSION {
+        return Err(rusqlite::Error::InvalidParameterName(format!(
+            "database schema version {version} is newer than this build ({SCHEMA_VERSION})"
+        )));
+    }
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    migrate(&conn)?;
+    if version < SCHEMA_VERSION {
+        let backup = backup_path(path);
+        if version > 0 {
+            backup_database(&conn, &backup)?;
+        }
+        migrate(&conn)?;
+    }
     Ok(Store { conn })
+}
+
+fn backup_path(path: &Path) -> PathBuf {
+    path.with_extension("db.bak")
+}
+
+fn backup_database(conn: &Connection, backup: &Path) -> rusqlite::Result<()> {
+    match fs::remove_file(backup) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+    let quoted = backup.to_string_lossy().replace('\'', "''");
+    conn.execute_batch(&format!("VACUUM INTO '{quoted}'"))?;
+    Ok(())
 }
 
 pub struct Store {
@@ -1295,5 +1324,67 @@ mod preserve_tests {
         assert_eq!(removed, 1);
         assert_eq!(count(&store, "files", "/a.txt"), 1);
         assert_eq!(count(&store, "files", "/b.txt"), 0);
+    }
+
+    #[test]
+    fn open_rejects_a_newer_schema() {
+        let (dir, store) = open_store();
+        store
+            .connection()
+            .execute_batch("PRAGMA user_version = 3")
+            .expect("bump version");
+        drop(store);
+
+        let err = match open(&dir.path().join("index.db")) {
+            Ok(_) => panic!("newer schema was accepted"),
+            Err(err) => err,
+        };
+        assert!(
+            err.to_string().contains("newer than this build"),
+            "unexpected error: {err}"
+        );
+        let version: i32 = Connection::open(dir.path().join("index.db"))
+            .expect("raw open")
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("version");
+        assert_eq!(version, 3);
+    }
+
+    #[test]
+    fn open_backs_up_before_migrating() {
+        let dir = TempDir::new().expect("temp dir");
+        let db = dir.path().join("index.db");
+        {
+            let conn = Connection::open(&db).expect("raw open");
+            conn.execute_batch(SCHEMA).expect("v1 schema");
+            conn.pragma_update(None, "user_version", 1)
+                .expect("v1 version");
+            conn.execute(
+                "INSERT INTO files(path, name, ext, size_bytes, mtime_ns, kind, \
+                 content_indexed, extract_version, status, indexed_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 0, 'indexed', 0)",
+                params!["/old/a.txt", "a.txt", "txt", 1, 1, "file"],
+            )
+            .expect("insert old row");
+        }
+
+        let store = open(&db).expect("open migrated");
+        assert_eq!(count(&store, "files", "/old/a.txt"), 1);
+
+        let backup = dir.path().join("index.db.bak");
+        assert!(backup.exists(), "backup missing");
+        let raw = Connection::open(&backup).expect("open backup");
+        let version: i32 = raw
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("backup version");
+        assert_eq!(version, 1);
+        let old: i64 = raw
+            .query_row(
+                "SELECT count(*) FROM files WHERE path = ?1",
+                params!["/old/a.txt"],
+                |row| row.get(0),
+            )
+            .expect("backup row");
+        assert_eq!(old, 1);
     }
 }
