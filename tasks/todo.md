@@ -369,7 +369,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Dependencies: Task 35
   - Files likely touched: `docs/...`, `tasks/index.md`, release artifacts notes
   - Scope: Medium
-  - Status: Not started.
+  - Status: Partially verified 2027-01-02. Clean windows-latest runner run 53301925291 passed checksum verification, silent install, and silent uninstall; local host install/launch/uninstall passed and user data under `%APPDATA%\com.donelqt.navigate` remained. Upgrade is not yet tested because v0.1.0 is the first release; the next release must test install-over-prior-version data preservation. Evidence: `docs/release-verification.md`.
 
 - [ ] Task 37: Close the phase with a downloadable installer, verifying checksums on a clean machine, and documented uninstall behavior
   - Description: Run the exit checks and update the phase status.
