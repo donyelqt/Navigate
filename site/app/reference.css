@@ -600,3 +600,31 @@
     grid-column: 2;
   }
 }
+
+.variant-reference .hero-corner,
+.variant-reference .hero-copy {
+  width: 100%;
+}
+
+.variant-reference .release-line span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .variant-reference .corner-links {
+    gap: 14px;
+  }
+
+  .variant-reference .lockup {
+    font-size: clamp(44px, 14vw, 76px);
+  }
+
+  .variant-reference .hero-copy {
+    padding-block: 40px 46px;
+  }
+
+  .variant-reference .lead {
+    font-size: 17px;
+  }
+}
