@@ -620,9 +620,23 @@ mod tests {
             .expect("indexed row")
             .path;
         assert!(organizer.indexed_existing_path(&stored).is_ok());
-        assert!(organizer
-            .indexed_existing_path(&root.join("missing.txt").to_string_lossy())
-            .is_err());
+
+        let unindexed = root.join("unindexed.txt");
+        fs::write(&unindexed, "u").expect("write unindexed");
+        assert_eq!(
+            organizer
+                .indexed_existing_path(&unindexed.to_string_lossy())
+                .expect_err("existing unindexed file must be rejected"),
+            "file is not indexed"
+        );
+
+        fs::remove_file(&stored).expect("remove indexed file");
+        assert_eq!(
+            organizer
+                .indexed_existing_path(&stored)
+                .expect_err("deleted indexed file must be rejected"),
+            "file is no longer available"
+        );
     }
 
     #[test]
@@ -643,5 +657,21 @@ mod tests {
 
         let reopened = OrganizerState::open(&db).expect("reopen");
         assert_eq!(reopened.get_settings().expect("settings"), updated);
+
+        let theme_only = reopened
+            .update_settings(SettingsPatch {
+                compact: None,
+                theme: Some("light".to_string()),
+            })
+            .expect("theme-only update");
+        assert!(theme_only.compact);
+        assert_eq!(theme_only.theme, "light");
+
+        let reopened_again = OrganizerState::open(&db).expect("reopen again");
+        assert!(reopened_again.get_settings().expect("settings").compact);
+        assert_eq!(
+            reopened_again.get_settings().expect("settings").theme,
+            "light"
+        );
     }
 }
