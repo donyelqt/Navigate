@@ -1,10 +1,11 @@
 //! SQLite store for the index.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use crate::logging::{self, ErrorKind};
 use crate::query::{Query, QueryPart};
@@ -202,6 +203,15 @@ impl Store {
         policy: ContentPolicy,
     ) -> rusqlite::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
+        Self::upsert_file_tx(&tx, record, policy)?;
+        tx.commit()
+    }
+
+    fn upsert_file_tx(
+        tx: &Transaction<'_>,
+        record: &FileRecord,
+        policy: ContentPolicy,
+    ) -> rusqlite::Result<()> {
         let existing = tx
             .query_row(
                 "SELECT name, ext, size_bytes, mtime_ns, kind, content_indexed, \
@@ -253,7 +263,6 @@ impl Store {
         };
 
         if same {
-            tx.commit()?;
             return Ok(());
         }
 
@@ -397,7 +406,6 @@ impl Store {
             },
         }
 
-        tx.commit()?;
         Ok(())
     }
 
@@ -423,11 +431,73 @@ impl Store {
 
     fn remove_file_inner(&self, path: &str) -> rusqlite::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
+        Self::remove_file_in_tx(&tx, path)?;
+        tx.commit()
+    }
+
+    /// Begin a write transaction on the store connection.
+    ///
+    /// The caller owns the transaction: commit it or drop it to roll back.
+    pub fn transaction(&self) -> rusqlite::Result<Transaction<'_>> {
+        self.conn.unchecked_transaction()
+    }
+
+    /// Upsert one file inside an existing transaction.
+    ///
+    /// The caller owns the transaction and commits or rolls it back.
+    pub fn upsert_file_in_tx(tx: &Transaction<'_>, record: &FileRecord) -> rusqlite::Result<()> {
+        Self::upsert_file_tx(tx, record, ContentPolicy::Replace)
+    }
+
+    /// Delete one file and its text and FTS rows inside an existing transaction.
+    ///
+    /// Missing paths are a no-op. The caller owns the transaction.
+    pub fn remove_file_in_tx(tx: &Transaction<'_>, path: &str) -> rusqlite::Result<()> {
         tx.execute("DELETE FROM texts WHERE path = ?1", params![path])?;
         tx.execute("DELETE FROM files WHERE path = ?1", params![path])?;
         tx.execute("DELETE FROM files_fts WHERE path = ?1", params![path])?;
-        tx.commit()?;
         Ok(())
+    }
+
+    /// Remove rows under `root_key` that are not in `known`, inside `tx`.
+    ///
+    /// The root prefix is exact: `/` prunes only filesystem-root children and
+    /// a normal root prunes that root and its descendants. An empty root key
+    /// is an error. Missing rows are deleted with their text and FTS rows.
+    pub fn prune_root_in_tx(
+        tx: &Transaction<'_>,
+        root_key: &str,
+        known: &HashSet<String>,
+    ) -> rusqlite::Result<usize> {
+        let prefix = if root_key.is_empty() {
+            return Err(rusqlite::Error::InvalidParameterName(
+                "root key must not be empty".to_string(),
+            ));
+        } else if root_key == "/" {
+            "/".to_string()
+        } else {
+            let escaped = root_key
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            format!("{escaped}/")
+        };
+        let pattern = format!("{prefix}%");
+        let mut statement =
+            tx.prepare("SELECT path FROM files WHERE path = ?1 OR path LIKE ?2 ESCAPE '\\'")?;
+        let existing: Vec<String> = statement
+            .query_map([root_key, pattern.as_str()], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        drop(statement);
+
+        let mut removed = 0;
+        for path in existing {
+            if !known.contains(&path) {
+                Self::remove_file_in_tx(tx, &path)?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
     }
 
     /// Query files, applying `type:`, `size:`, and `date:` filters in SQL.
@@ -1143,5 +1213,87 @@ mod preserve_tests {
             ),
             "orphan text"
         );
+    }
+
+    #[test]
+    fn upsert_in_tx_rolls_back_when_the_tx_is_dropped() {
+        let (_dir, store) = open_store();
+        let tx = store.transaction().expect("transaction");
+        Store::upsert_file_in_tx(
+            &tx,
+            &record("/data/tx.txt", "tx.txt", 1, 1, Some("x"), true, 1),
+        )
+        .expect("upsert in tx");
+        drop(tx);
+
+        assert_eq!(count(&store, "files", "/data/tx.txt"), 0);
+        assert_eq!(count(&store, "texts", "/data/tx.txt"), 0);
+    }
+
+    #[test]
+    fn upsert_in_tx_commits_when_the_caller_commits() {
+        let (_dir, store) = open_store();
+        let tx = store.transaction().expect("transaction");
+        Store::upsert_file_in_tx(
+            &tx,
+            &record("/data/tx.txt", "tx.txt", 1, 1, Some("x"), true, 1),
+        )
+        .expect("upsert in tx");
+        tx.commit().expect("commit");
+
+        assert_eq!(count(&store, "files", "/data/tx.txt"), 1);
+        assert_eq!(count(&store, "texts", "/data/tx.txt"), 1);
+    }
+
+    #[test]
+    fn prune_root_in_tx_removes_only_missing_rows() {
+        let (_dir, store) = open_store();
+        store
+            .upsert_file(&record("/data/root/a.txt", "a.txt", 1, 1, None, false, 0))
+            .expect("seed a");
+        store
+            .upsert_file(&record("/data/root/b.txt", "b.txt", 1, 1, None, false, 0))
+            .expect("seed b");
+        store
+            .upsert_file(&record("/data/other/c.txt", "c.txt", 1, 1, None, false, 0))
+            .expect("seed c");
+
+        let tx = store.transaction().expect("transaction");
+        let known: HashSet<String> = ["/data/root/a.txt".to_string()].into_iter().collect();
+        let removed = Store::prune_root_in_tx(&tx, "/data/root", &known).expect("prune");
+        tx.commit().expect("commit");
+
+        assert_eq!(removed, 1);
+        assert_eq!(count(&store, "files", "/data/root/a.txt"), 1);
+        assert_eq!(count(&store, "files", "/data/root/b.txt"), 0);
+        assert_eq!(count(&store, "files", "/data/other/c.txt"), 1);
+    }
+
+    #[test]
+    fn prune_root_in_tx_rejects_empty_root() {
+        let (_dir, store) = open_store();
+        let tx = store.transaction().expect("transaction");
+        let err = Store::prune_root_in_tx(&tx, "", &HashSet::new()).expect_err("empty root");
+        assert!(matches!(err, rusqlite::Error::InvalidParameterName(_)));
+    }
+
+    #[test]
+    fn prune_root_in_tx_handles_root_slash() {
+        let (_dir, store) = open_store();
+        store
+            .upsert_file(&record("/a.txt", "a.txt", 1, 1, None, false, 0))
+            .expect("seed a");
+        store
+            .upsert_file(&record("/b.txt", "b.txt", 1, 1, None, false, 0))
+            .expect("seed b");
+
+        let tx = store.transaction().expect("transaction");
+        let known: HashSet<String> = ["/a.txt".to_string()].into_iter().collect();
+        let removed = Store::prune_root_in_tx(&tx, "/", &known).expect("prune");
+        tx.commit().expect("commit");
+
+        assert_eq!(removed, 1);
+        assert_eq!(count(&store, "files", "/a.txt"), 1);
+        assert_eq!(count(&store, "files", "/b.txt"), 0);
     }
 }
