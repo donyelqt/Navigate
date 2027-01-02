@@ -304,14 +304,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Medium.
   - Status: Complete (merged 2027-01-02 as PR #149, `b56775c`; plan/audit/ADR in `docs/task30a-plan.md`, `docs/error-path-audit.md`, `docs/adr/0005-task30b-refactor.md`).
 
-- [ ] Task 30b: Fix audited P0/P1 findings with a production refactor plan and ADR
+- [x] Task 30b: Fix audited P0/P1 findings with a production refactor plan and ADR
   - Description: Implement the 30b/ADR decisions from `docs/adr/0005-task30b-refactor.md`: content policy, fingerprint key/reindex, reconcile/resume/queue semantics, migration/open, IPC result/display-path contract, organizer concurrency, checkpoint schema, and `Store::connection` routing. Requires caller/test inventory, migration/reindex parity, and test updates.
   - Acceptance: Each finding fixed or explicitly deferred with an ADR; caller/test inventory complete; no regression; migration/reindex plan executed or explicitly blocked; updates the characterization tests that pinned current buggy behavior.
   - Verify: 30a audit reruns clean; caller/test inventory diff; migration/reindex parity; PR checks; updated characterization tests.
   - Dependencies: Task 30a.
   - Files: core scan/sync/store/query/search/watch/change modules, organizer, migrations.
   - Scope: Large.
-  - Status: In progress. Unit 1 inventory/test matrix merged PR #150 (`597cc6b`). Unit 2 content-preserving upsert merged PRs #152 (`21fd5ed`), #153 (`4c77386`), and #154 (`12d8abd`). Unit 3 root/prune scope and complete-scan gates merged PRs #158 (`a25d83c`), #159 (`75f7ba5`), and #161 (`c90307a`). Unit 4 change guards and queue logging merged PR #160 (`54e96b6`), and transactional organizer indexing merged PRs #162 (`c91f644`) and #163 (`ebcf00d`). Unit 5 is complete: PR #166 (`3eb15b3`) added newer-schema rejection, a busy timeout, a pre-migration backup, and transactional rollback; PR #168 (`55467d6`) added migration quarantine with backup restore. A version 0 file is quarantined without restoration because it has no backup; the app writes no version 0 data. Unit 7 checkpoint schema and 33k resume merged PR #173 (`7f6ada3`). Unit 8 curated store API merged PRs #170, #171, and #174. T01/T13 parser fixes merged PR #183 (`caba4ab`); T03/T04 store limits merged PR #184 (`a092159`, now on main); T02 typo filters merged PR #185; T03 search zero-limit and typo pagination merged PR #186. T01/T02/T03/T04/T13 characterizations were removed in prep PRs #179-#182; three regressions were re-enabled in test PRs #187, #188, and #196, while T01/T13/T04 are covered by the new parser/store unit tests merged in #183, #184, and #186; the stale T04 characterization was removed in PR #189. Reconcile production wiring and the IPC result contract remain open calls; unit 6 IPC needs product confirmation. T05 content loaded in lists/pages, T10 organizer/IPC pagination and kind mapping, and parts of T11/T12 are deferred or blocked by D3/D5; see `docs/decisions/30b.md`.
+  - Status: Complete 2027-01-02 with explicit deferrals and open product calls tracked in `docs/decisions/30b.md`. Unit 1 inventory/test matrix merged PR #150 (`597cc6b`). Unit 2 content-preserving upsert merged PRs #152 (`21fd5ed`), #153 (`4c77386`), and #154 (`12d8abd`). Unit 3 root/prune scope and complete-scan gates merged PRs #158 (`a25d83c`), #159 (`75f7ba5`), and #161 (`c90307a`). Unit 4 change guards and queue logging merged PR #160 (`54e96b6`), and transactional organizer indexing merged PRs #162 (`c91f644`) and #163 (`ebcf00d`). Unit 5 is complete: PR #166 (`3eb15b3`) added newer-schema rejection, a busy timeout, a pre-migration backup, and transactional rollback; PR #168 (`55467d6`) added migration quarantine with backup restore. A version 0 file is quarantined without restoration because it has no backup; the app writes no version 0 data. Unit 7 checkpoint schema and 33k resume merged PR #173 (`7f6ada3`). Unit 8 curated store API merged PRs #170, #171, and #174. T01/T13 parser fixes merged PR #183 (`caba4ab`); T03/T04 store limits merged PR #184 (`a092159`, now on main); T02 typo filters merged PR #185; T03 search zero-limit and typo pagination merged PR #186. T01/T02/T03/T04/T13 characterizations were removed in prep PRs #179-#182; three regressions were re-enabled in test PRs #187, #188, and #196, while T01/T13/T04 are covered by the new parser/store unit tests merged in #183, #184, and #186; the stale T04 characterization was removed in PR #189. Reconcile production wiring and the IPC result contract remain open calls; unit 6 IPC needs product confirmation. T05 content loaded in lists/pages, T10 organizer/IPC pagination and kind mapping, and parts of T11/T12 are deferred or blocked by D3/D5; see `docs/decisions/30b.md`.
 
 - [x] Task 31: Measure startup budget, first-index progress honesty, and idle CPU over five minutes
   - Description: Measure startup, first-index progress, and idle CPU on a recorded machine; verify progress does not claim completion before work is done.
@@ -340,14 +340,14 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Scope: Small
   - Status: Complete, recorded 2027-01-02 (PRs #203 and #204). Main and editorial pages mark idle CPU as measured (0.047 s desktop CPU over 5 min) with a PERFORMANCE.md method link; the 1M-file search, 500 GB index, and installer rows remain targets because no matching measurement exists. The terminal variant has no measured claim.
 
-- [ ] Task 34: Close the phase with a clean fuzz run, recorded idle CPU, and only measured public numbers
+- [x] Task 34: Close the phase with a clean fuzz run, recorded idle CPU, and only measured public numbers
   - Description: Run the exit checks and update the phase status.
   - Acceptance: Fuzz is clean for one hour; idle CPU is recorded; `PERFORMANCE.md` has only measured numbers with methodology; landing labels match.
   - Verify: Fuzz run, idle-CPU run, `PERFORMANCE.md` review, site build, and a full read of the numbers.
   - Dependencies: Tasks 30-33
   - Files likely touched: `docs/PERFORMANCE.md`, `site/...`, `tasks/index.md`
   - Scope: Medium
-  - Status: Not started.
+  - Status: Complete 2027-01-02. Fixed-tree one-hour fuzz clean (fuzz/acceptance-1h.md); startup, progress, idle CPU, and percentiles recorded (docs/PERFORMANCE.md); landing labels match (#203, #204); Phase 05 verified.
 
 **Checkpoint:** fuzz is clean for one hour, idle CPU is recorded, and `PERFORMANCE.md` contains no unmeasured claim.
 
