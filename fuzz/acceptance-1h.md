@@ -1,5 +1,24 @@
 # Task 30a one-hour fuzz acceptance (2027-01-01)
 
+## 30b fixed-tree rerun (2027-01-02)
+
+After units 2-8 and the T01/T02/T03/T04/T13 source fixes merged (#183-#185), the
+same three targets ran for 3600 s each against `tmp/all-split` (all fixes, full
+workspace tests and clippy green). Result: all three exited 0, wall clock 3602 s,
+zero crash/OOM/timeout artifacts.
+
+| Target | Exit | Runs | Target time | Crash/OOM/timeout artifacts |
+|---|---|---|---|---|
+| query_parse | 0 | 3,768,331,796 | 3601 s | 0 |
+| fingerprint | 0 | 4,553,014,894 | 3601 s | 0 |
+| search | 0 | 10,360,208 | 3601 s | 0 |
+
+No new semantic finding was produced; T05, T10, and parts of T11/T12 remain
+deferred or blocked by D3/D5 as recorded in `docs/decisions/30b.md`. The runner
+summary is `fuzz/artifacts/summary.txt`.
+
+## 30a original run (2027-01-01)
+
 Command:
 
 ```powershell
