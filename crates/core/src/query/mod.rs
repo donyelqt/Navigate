@@ -41,8 +41,10 @@ pub enum QueryError {
     InvalidTypeFilter,
     /// `size:` did not match `<op><number><unit>`.
     InvalidSizeFilter,
-    /// `date:` did not match `<op>YYYY-MM-DD`.
+    /// `date:` did not match `<op>YYYY-MM-DD` or fell outside the i64 nanosecond range.
     InvalidDateFilter,
+    /// A term, phrase, or filter value contains a control character.
+    InvalidTerm,
 }
 
 enum Token {
@@ -56,8 +58,16 @@ pub fn parse_query(input: &str) -> Result<Query, QueryError> {
     let mut parts = Vec::new();
     for token in tokens {
         match token {
-            Token::Quoted(content) => parts.push(QueryPart::Phrase(content)),
+            Token::Quoted(content) => {
+                if content.chars().any(char::is_control) {
+                    return Err(QueryError::InvalidTerm);
+                }
+                parts.push(QueryPart::Phrase(content));
+            }
             Token::Word(word) => {
+                if word.chars().any(char::is_control) {
+                    return Err(QueryError::InvalidTerm);
+                }
                 if let Some(rest) = word.strip_prefix("type:") {
                     if rest.is_empty() {
                         return Err(QueryError::InvalidTypeFilter);
@@ -130,47 +140,130 @@ fn tokenize(input: &str) -> Result<Vec<Token>, QueryError> {
 }
 
 fn validate_size(rest: &str) -> Result<(), QueryError> {
-    let mut chars = rest.chars();
-    match chars.next() {
-        Some('<') | Some('>') | Some('=') => {}
-        _ => return Err(QueryError::InvalidSizeFilter),
-    }
-    let mut digits = String::new();
-    for c in chars.by_ref() {
-        if c.is_ascii_digit() {
-            digits.push(c);
-        } else {
-            break;
-        }
-    }
-    if digits.is_empty() {
-        return Err(QueryError::InvalidSizeFilter);
-    }
-    let unit: String = chars.collect();
-    if !matches!(unit.as_str(), "b" | "kb" | "mb" | "gb") {
+    if parse_size_spec(rest).is_none() {
         return Err(QueryError::InvalidSizeFilter);
     }
     Ok(())
 }
 
 fn validate_date(rest: &str) -> Result<(), QueryError> {
-    let date_part = if rest.starts_with('<') || rest.starts_with('>') || rest.starts_with('=') {
-        &rest[1..]
-    } else {
-        rest
-    };
-    if date_part.len() != 10 {
+    if parse_date_spec(rest).is_none() {
         return Err(QueryError::InvalidDateFilter);
     }
-    let b = date_part.as_bytes();
-    for (i, &c) in b.iter().enumerate() {
-        if i == 4 || i == 7 {
-            if c != b'-' {
-                return Err(QueryError::InvalidDateFilter);
-            }
-        } else if !c.is_ascii_digit() {
-            return Err(QueryError::InvalidDateFilter);
-        }
-    }
     Ok(())
+}
+
+/// Parse a size filter into its operator and byte bound.
+///
+/// Returns `None` for invalid syntax or a value outside the i64 range used by
+/// the index, so callers can reject overflow instead of skipping the filter.
+pub(crate) fn parse_size_spec(spec: &str) -> Option<(String, i64)> {
+    let mut chars = spec.chars();
+    let op = match chars.next()? {
+        '>' => ">",
+        '<' => "<",
+        '=' => "=",
+        _ => return None,
+    };
+    let rest: String = chars.collect();
+    let digits_end = rest.find(|c: char| !c.is_ascii_digit())?;
+    if digits_end == 0 {
+        return None;
+    }
+    let digits = &rest[..digits_end];
+    let unit = &rest[digits_end..];
+    let multiplier: i64 = match unit {
+        "b" => 1,
+        "kb" => 1024,
+        "mb" => 1024 * 1024,
+        "gb" => 1024 * 1024 * 1024,
+        _ => return None,
+    };
+    let value: i64 = digits.parse().ok()?;
+    let bytes = value.checked_mul(multiplier)?;
+    Some((op.to_string(), bytes))
+}
+
+/// Parse a date filter into its operator and nanosecond bound.
+///
+/// Dates outside the i64 nanosecond range return `None`; the index stores
+/// mtimes as i64 nanoseconds and must not wrap or skip the predicate.
+pub(crate) fn parse_date_spec(spec: &str) -> Option<(String, i64)> {
+    let mut chars = spec.chars();
+    let op = match chars.next()? {
+        '>' => ">=",
+        '<' => "<",
+        '=' => "=",
+        _ => return None,
+    };
+    let date_part: String = chars.collect();
+    if date_part.len() != 10
+        || date_part.as_bytes().get(4) != Some(&b'-')
+        || date_part.as_bytes().get(7) != Some(&b'-')
+    {
+        return None;
+    }
+    let year: i64 = date_part[0..4].parse().ok()?;
+    let month: i64 = date_part[5..7].parse().ok()?;
+    let day: i64 = date_part[8..10].parse().ok()?;
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if day < 1 || day > days_in_month {
+        return None;
+    }
+    // Days from civil date (Howard Hinnant's algorithm).
+    let y = if month <= 2 { year - 1 } else { year };
+    let m = if month > 2 { month - 3 } else { month + 9 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let doy = (153 * m + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era
+        .checked_mul(146_097)
+        .and_then(|value| value.checked_add(doe))
+        .and_then(|value| value.checked_sub(719_468))?;
+    let ns = days.checked_mul(86_400_000_000_000)?;
+    Some((op.to_string(), ns))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_control_characters_in_terms_phrases_and_filters() {
+        assert!(matches!(
+            parse_query("a\0b").unwrap_err(),
+            QueryError::InvalidTerm
+        ));
+        assert!(matches!(
+            parse_query("\"a\0b\"").unwrap_err(),
+            QueryError::InvalidTerm
+        ));
+        assert!(matches!(
+            parse_query("type:a\0b").unwrap_err(),
+            QueryError::InvalidTerm
+        ));
+    }
+
+    #[test]
+    fn rejects_overflowing_size_and_date_filters() {
+        assert!(matches!(
+            parse_query("size:>9223372036854775807gb").unwrap_err(),
+            QueryError::InvalidSizeFilter
+        ));
+        assert!(matches!(
+            parse_query("date:>9999-12-31").unwrap_err(),
+            QueryError::InvalidDateFilter
+        ));
+        assert!(parse_query("date:>2026-02-30").is_err());
+        assert!(parse_query("date:>2026-13-01").is_err());
+        assert!(parse_query("size:>10mb").is_ok());
+        assert!(parse_query("date:>2026-01-01").is_ok());
+    }
 }
