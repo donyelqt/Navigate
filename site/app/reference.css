@@ -191,3 +191,412 @@
     padding-block: 48px;
   }
 }
+
+/* Blood Lang taste pass: ink paper, mono body, Anton wordmark, red stamps. */
+
+.variant-reference {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.variant-reference .hero {
+  position: relative;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  padding-block: 22px 56px;
+}
+
+.variant-reference .hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    60% 48% at 50% 24%,
+    color-mix(in srgb, var(--blood) 12%, transparent),
+    transparent 68%
+  );
+}
+
+.variant-reference .hero-corner,
+.variant-reference .hero-copy {
+  position: relative;
+}
+
+.variant-reference .hero-corner {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: var(--ink-mute);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+.variant-reference .hero-corner .wordmark {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.variant-reference .corner-links {
+  display: flex;
+  gap: 22px;
+}
+
+.variant-reference .corner-links a {
+  border-bottom: 1px solid transparent;
+  transition: color 160ms ease-out, border-color 160ms ease-out;
+}
+
+.variant-reference .corner-links a:hover {
+  color: var(--ink);
+  border-color: var(--blood);
+}
+
+.variant-reference .hero-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: clamp(48px, 10vh, 120px);
+}
+
+.variant-reference .hero-kicker {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--ink-mute);
+  margin-block-end: 28px;
+}
+
+.variant-reference .red {
+  color: var(--blood);
+  filter: url(#ink-rough);
+}
+
+.variant-reference .lockup {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.04em;
+  margin: 0 0 26px;
+  font-family: Impact, "Anton", "Arial Narrow", sans-serif;
+  font-size: clamp(48px, 13vw, 196px);
+  line-height: 0.82;
+  letter-spacing: 0.005em;
+  text-transform: uppercase;
+  font-weight: 900;
+  overflow-wrap: normal;
+  min-width: 0;
+}
+
+.variant-reference .lockup-word {
+  display: inline-block;
+}
+
+.variant-reference .lockup-drop {
+  width: 0.42em;
+  height: 0.42em;
+  margin-block-start: 0.08em;
+  flex: none;
+  color: var(--blood);
+  filter: url(#ink-rough);
+}
+
+.variant-reference .lead {
+  font-size: clamp(18px, 2vw, 24px);
+  line-height: 1.5;
+  max-width: 46ch;
+  color: var(--ink);
+}
+
+.variant-reference .mark {
+  display: inline-block;
+  padding: 0 0.18em;
+  background: var(--blood);
+  color: var(--paper);
+  font-weight: 700;
+  filter: url(#ink-rough);
+}
+
+.variant-reference .warning {
+  border-inline-start: 2px solid var(--blood);
+  padding-inline-start: 14px;
+  color: var(--ink-mute);
+  font-size: 14px;
+  max-width: 72ch;
+  margin-block-start: 24px;
+}
+
+.variant-reference .warning strong {
+  color: var(--blood-soft);
+  font-weight: 700;
+}
+
+.variant-reference .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-block-start: 28px;
+}
+
+.variant-reference .button {
+  display: inline-block;
+  padding: 12px 20px;
+  border: 1px solid var(--blood);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  transition: transform 160ms ease-out, background-color 160ms ease-out,
+    border-color 160ms ease-out, color 160ms ease-out;
+}
+
+.variant-reference .button:hover {
+  background: var(--blood-deep);
+  border-color: var(--blood-deep);
+  color: var(--ink);
+  transform: translateY(-1px);
+}
+
+.variant-reference .button:active {
+  transform: translateY(1px);
+}
+
+.variant-reference .button.primary {
+  background: var(--blood);
+  color: var(--paper);
+  border-color: var(--blood);
+  font-weight: 700;
+}
+
+.variant-reference .button.primary:hover {
+  background: var(--blood-deep);
+  border-color: var(--blood-deep);
+  color: var(--ink);
+}
+
+.variant-reference .button.ghost {
+  border-color: var(--line);
+  color: var(--ink-mute);
+}
+
+.variant-reference .button.ghost:hover {
+  border-color: var(--blood);
+  background: var(--wash);
+  color: var(--ink);
+}
+
+.variant-reference .release-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-block-start: 30px;
+  padding-block-start: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-mute);
+  font-size: 13px;
+}
+
+.variant-reference .prompt {
+  color: var(--blood);
+}
+
+.variant-reference .section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.variant-reference .tag {
+  border: 1px solid var(--line);
+  padding: 2px 8px;
+  color: var(--ink-mute);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.variant-reference .note {
+  color: var(--ink-mute);
+  max-width: 74ch;
+  margin-block-start: 12px;
+  font-size: 14px;
+}
+
+.variant-reference .bench {
+  margin-block-start: 28px;
+  border-top: 1px solid var(--line);
+}
+
+.variant-reference .bench-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 72px;
+  gap: 14px;
+  align-items: center;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.variant-reference .bench-label {
+  color: var(--ink-mute);
+}
+
+.variant-reference .bench-bar {
+  height: 10px;
+  border: 1px solid var(--line);
+  background: var(--wash);
+}
+
+.variant-reference .bench-bar i {
+  display: block;
+  height: 100%;
+  background: var(--blood);
+  filter: url(#ink-rough);
+}
+
+.variant-reference .bench-value {
+  text-align: end;
+  color: var(--ink);
+}
+
+.variant-reference .bench-row.gate .bench-bar i {
+  background: var(--ink-mute);
+}
+
+.variant-reference .ledger {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block-start: 26px;
+  border-top: 1px solid var(--line);
+  border-inline-start: 1px solid var(--line);
+}
+
+.variant-reference .ledger > div {
+  padding: 22px;
+  border-inline-end: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.variant-reference .ledger b {
+  display: block;
+  margin-block-end: 8px;
+  color: var(--blood);
+  font-family: Impact, "Anton", "Arial Narrow", sans-serif;
+  font-size: clamp(40px, 5vw, 72px);
+  line-height: 0.9;
+  filter: url(#ink-rough);
+}
+
+.variant-reference .ledger span {
+  color: var(--ink-mute);
+  font-size: 14px;
+}
+
+.variant-reference .flow {
+  margin-block-start: 26px;
+  border-top: 1px solid var(--line);
+}
+
+.variant-reference .flow-row {
+  display: grid;
+  grid-template-columns: 52px 110px minmax(0, 1fr);
+  gap: 16px;
+  padding-block: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.variant-reference .flow-n {
+  color: var(--blood);
+}
+
+.variant-reference .flow-row h3 {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0;
+}
+
+.variant-reference .flow-row p {
+  color: var(--ink-mute);
+  max-width: 62ch;
+}
+
+.variant-reference .code {
+  margin-block-start: 24px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  background: var(--wash);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.variant-reference .code .tk {
+  color: var(--blood-soft);
+}
+
+.variant-reference .palette-mock {
+  margin-block-start: 26px;
+  border: 1px solid var(--line);
+  background: var(--wash);
+}
+
+.variant-reference .palette-mock-bar {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-mute);
+  font-size: 14px;
+}
+
+.variant-reference .palette-mock-bar b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.variant-reference .palette-mock-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.variant-reference .palette-mock-row:last-child {
+  border-bottom: 0;
+}
+
+.variant-reference .palette-mock-row .ext {
+  color: var(--blood-soft);
+}
+
+.variant-reference .palette-mock-row .path,
+.variant-reference .palette-mock-row .type {
+  color: var(--ink-mute);
+}
+
+@media (max-width: 640px) {
+  .variant-reference .bench-row {
+    grid-template-columns: 78px minmax(0, 1fr) 58px;
+    gap: 10px;
+  }
+
+  .variant-reference .ledger {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .variant-reference .flow-row {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+
+  .variant-reference .flow-row p {
+    grid-column: 2;
+  }
+}
