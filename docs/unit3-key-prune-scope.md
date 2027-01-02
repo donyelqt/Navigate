@@ -1,6 +1,6 @@
 # Task 30b unit 3: key scope, prune safety, and complete scans
 
-Status: design record. Implementation has not started. This unit keeps the current fingerprint key and does not reindex.
+Status: implemented. Root validation, the `/` prefix fix, `scan_root`/`ScanOutcome`, and `sync_scan_complete` complete-only pruning landed in PRs #158 (`a25d83c`), #159 (`75f7ba5`), and #161 (`c90307a`). Organizer single-transaction indexing landed in PRs #162 (`c91f644`) and #163 (`ebcf00d`). This unit keeps the current fingerprint key and does not reindex; the resumable prune policy stays as documented in item 3.
 
 ## Findings
 
