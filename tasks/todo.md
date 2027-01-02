@@ -311,7 +311,7 @@ The todo is a work queue, not the module map. `tasks/capability-map.md` owns mod
   - Dependencies: Task 30a.
   - Files: core scan/sync/store/query/search/watch/change modules, organizer, migrations.
   - Scope: Large.
-  - Status: In progress. Unit 1 inventory/test matrix merged PR #150 (`597cc6b`). Unit 2 content-preserving upsert merged PRs #152 (`21fd5ed`), #153 (`4c77386`), and #154 (`12d8abd`). Unit 3 root/prune scope and complete-scan gates merged PRs #158 (`a25d83c`), #159 (`75f7ba5`), and #161 (`c90307a`). Unit 4 change guards and queue logging merged PR #160 (`54e96b6`), and transactional organizer indexing merged PRs #162 (`c91f644`) and #163 (`ebcf00d`). Unit 5 migration and open is next. Reconcile production wiring and the IPC result contract remain open calls.
+  - Status: In progress. Unit 1 inventory/test matrix merged PR #150 (`597cc6b`). Unit 2 content-preserving upsert complete: API and unit tests PR #152 (`21fd5ed`), integration tests PR #153 (`4c77386`), design record PR #154 (`12d8abd`). Unit 3 waits on the fingerprint key/prune scope decision.
 
 - [ ] Task 31: Measure startup budget, first-index progress honesty, and idle CPU over five minutes
   - Description: Measure startup, first-index progress, and idle CPU on a recorded machine; verify progress does not claim completion before work is done.
