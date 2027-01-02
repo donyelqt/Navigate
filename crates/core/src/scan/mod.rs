@@ -621,10 +621,6 @@ fn walk(
             continue;
         }
         if meta.is_dir() {
-            if max_depth == 0 {
-                // A depth-zero scan is complete by definition: the root only.
-                continue;
-            }
             if depth + 1 < max_depth {
                 walk(
                     &path,
@@ -736,6 +732,26 @@ mod scope_tests {
         assert!(!shallow.entries.iter().any(|entry| entry.path == b_key));
 
         sync_scan_complete(&store, &root, &shallow.entries, false).expect("incomplete sync");
+        assert!(exists(&store, &root.join("a.txt")));
+        assert!(exists(&store, &root.join("sub").join("b.txt")));
+    }
+
+    #[test]
+    fn zero_depth_scan_is_incomplete_and_does_not_prune() {
+        let (dir, store) = open_store();
+        let root = dir.path().join("root");
+        fs::create_dir_all(root.join("sub")).expect("mkdir sub");
+        write(&root.join("a.txt"), "a");
+        write(&root.join("sub").join("b.txt"), "b");
+
+        sync_complete(&store, &root, &scan(&root, 5).entries);
+
+        let zero = scan(&root, 0);
+        assert!(!zero.complete);
+        assert_eq!(zero.truncation, Some(ScanTruncation::MaxDepth));
+        assert!(zero.entries.is_empty());
+
+        sync_scan_complete(&store, &root, &zero.entries, false).expect("incomplete sync");
         assert!(exists(&store, &root.join("a.txt")));
         assert!(exists(&store, &root.join("sub").join("b.txt")));
     }
