@@ -31,7 +31,7 @@ ignored by prep PRs #179-#182; the re-enabled regressions are PRs #187, #188, an
   `parse_date_spec`, and `append_filters` errors instead of skipping, so a direct
   `Query` no longer silently drops a filter. This remains a follow-up in the
   store PR #184 review; `parse_query` is the documented entry point.
-- Deferred or open: T05 content-loading metadata-only path (needs the D5/D3
+- Deferred or open: T05 content loaded in lists/pages (needs the D5/D3
   operator call), T10 organizer/IPC pagination and kind mapping (blocked by D5),
   and parts of T11/T12. See `docs/decisions/30b.md` and the matrix "Known gaps".
 
