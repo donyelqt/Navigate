@@ -155,8 +155,9 @@ fn validate_date(rest: &str) -> Result<(), QueryError> {
 
 /// Parse a size filter into its operator and byte bound.
 ///
-/// Returns `None` for invalid syntax or a value outside the i64 range used by
-/// the index, so callers can reject overflow instead of skipping the filter.
+/// `>` and `<` are strict; `=` is exact. Returns `None` for invalid syntax
+/// or a value outside the i64 range used by the index, so callers can reject
+/// overflow instead of skipping the filter.
 pub(crate) fn parse_size_spec(spec: &str) -> Option<(String, i64)> {
     let mut chars = spec.chars();
     let op = match chars.next()? {
@@ -186,8 +187,10 @@ pub(crate) fn parse_size_spec(spec: &str) -> Option<(String, i64)> {
 
 /// Parse a date filter into its operator and nanosecond bound.
 ///
-/// Dates outside the i64 nanosecond range return `None`; the index stores
-/// mtimes as i64 nanoseconds and must not wrap or skip the predicate.
+/// `>` is inclusive at day precision, `<` is exclusive, and `=` is exact.
+/// Dates outside the i64 nanosecond range or impossible calendar dates return
+/// `None`; the index stores mtimes as i64 nanoseconds and must not wrap or
+/// skip the predicate.
 pub(crate) fn parse_date_spec(spec: &str) -> Option<(String, i64)> {
     let mut chars = spec.chars();
     let op = match chars.next()? {
@@ -258,11 +261,26 @@ mod tests {
             QueryError::InvalidSizeFilter
         ));
         assert!(matches!(
+            parse_query("size:>9223372036854775808b").unwrap_err(),
+            QueryError::InvalidSizeFilter
+        ));
+        assert!(matches!(
             parse_query("date:>9999-12-31").unwrap_err(),
             QueryError::InvalidDateFilter
         ));
+        assert!(parse_query("date:>1677-09-21").is_err());
+        assert!(parse_query("date:>1677-09-22").is_ok());
+        assert!(parse_query("date:>2262-04-11").is_ok());
+        assert!(parse_query("date:>2262-04-12").is_err());
         assert!(parse_query("date:>2026-02-30").is_err());
         assert!(parse_query("date:>2026-13-01").is_err());
+        assert!(parse_query("date:>2024-02-29").is_ok());
+        assert!(parse_query("date:>2000-02-29").is_ok());
+        assert!(parse_query("date:>1900-02-29").is_err());
+        assert_eq!(
+            parse_size_spec(">10mb"),
+            Some((">".to_string(), 10 * 1024 * 1024))
+        );
         assert!(parse_query("size:>10mb").is_ok());
         assert!(parse_query("date:>2026-01-01").is_ok());
     }
