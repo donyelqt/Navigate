@@ -1,6 +1,6 @@
 # Navigate — Performance
 
-Status: recorded. Task 18 perf gate.
+Status: recorded. Tasks 18, 28, 31, and 32.
 
 ## Gate
 
@@ -10,12 +10,18 @@ Test: `perf_gate_100k_rows_p95_under_300ms` in `crates/core/tests/perf.rs`.
 
 The test builds a 100k-row corpus (one `files` row per index, inserted with a single recursive CTE statement), then runs 20 paged queries (`Store::query_paged` with limit 100, offset 0) and asserts the p95 of those runs is below 300 ms. The test is `#[ignore]`; CI runs it via the perf gate step in `.github/workflows/ci.yml`.
 
-## Measured (local Windows dev machine)
+## Measured percentiles (Task 32, 2027-01-02)
 
-- Rows in corpus: 100,000.
-- Bulk insert (recursive CTE): ~367 ms.
-- Paged query (limit 100, offset 0) over the `type:txt` filter: ~25-37 ms per run; p95: 33 ms.
-- Gate threshold: 300 ms. Measured p95 33 ms < 300 ms.
+- Date: 2027-01-02.
+- Machine: 12th Gen Intel Core i5-12500H, 12 cores / 16 logical processors; Windows 11 Home Single Language 10.0.26300; 24,280 MB RAM; Node v23.11.0; pnpm 9.5.0-beta.1.
+- Corpus: 100,000 `files` rows with `ext = 'txt'` and `status = 'indexed'`, inserted with the perf test's recursive CTE.
+- Method: `cargo test --test perf --locked -- --ignored --nocapture` setup (debug test profile) with a temporary local harness that ran 100 paged queries (`Store::query_paged`, query `type:txt`, limit 100, offset 0), sorted the durations, and used nearest-rank percentiles. Process working set came from `Get-Process WorkingSet64`. The committed gate still runs 20 queries and asserts p95 < 300 ms.
+- Bulk insert: 735 ms.
+- Paged query: p50 43 ms; p95 53 ms; p99 58 ms.
+- Perf test process working set: 9,662,464 bytes (9.2 MiB).
+- Gate threshold: 300 ms. Measured p95 53 ms < 300 ms.
+
+App idle memory from Task 31: desktop plus 6 WebView2 processes held 455,913,472 bytes (434.8 MiB) working set after the 5-minute idle window; page errors were 0.
 
 ## CI
 
