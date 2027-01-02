@@ -409,16 +409,11 @@ impl OrganizerState {
     fn indexed_existing_path(&self, path: &str) -> Result<PathBuf, String> {
         validate_path_input(path)?;
         let organizer = self.lock()?;
-        let indexed: i64 = organizer
+        let indexed = organizer
             .store
-            .connection()
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM files WHERE path = ?1)",
-                [path],
-                |row| row.get(0),
-            )
+            .is_indexed(path)
             .map_err(|_| "could not check the index".to_string())?;
-        if indexed == 0 {
+        if !indexed {
             return Err("file is not indexed".to_string());
         }
         drop(organizer);
@@ -474,17 +469,10 @@ fn load_settings(store: &Store) -> Result<Settings, String> {
         compact: false,
         theme: "light".to_string(),
     };
-    let mut statement = store
-        .connection()
-        .prepare("SELECT key, value FROM settings")
+    let rows = store
+        .load_settings()
         .map_err(|_| "could not load settings".to_string())?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(|_| "could not load settings".to_string())?;
-    for row in rows {
-        let (key, value) = row.map_err(|_| "could not load settings".to_string())?;
+    for (key, value) in rows {
         match key.as_str() {
             "compact" => {
                 if let Ok(compact) = value.parse::<bool>() {
@@ -501,20 +489,8 @@ fn load_settings(store: &Store) -> Result<Settings, String> {
 }
 
 fn persist_settings(store: &Store, settings: &Settings) -> Result<(), String> {
-    let compact = if settings.compact { "true" } else { "false" };
-    let tx = store
-        .connection()
-        .unchecked_transaction()
-        .map_err(|_| "could not save settings".to_string())?;
-    for (key, value) in [("compact", compact), ("theme", settings.theme.as_str())] {
-        tx.execute(
-            "INSERT INTO settings(key, value) VALUES (?1, ?2) \
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [key, value],
-        )
-        .map_err(|_| "could not save settings".to_string())?;
-    }
-    tx.commit()
+    store
+        .save_settings(settings.compact, &settings.theme)
         .map_err(|_| "could not save settings".to_string())
 }
 
@@ -621,5 +597,51 @@ mod tests {
         let progress = organizer.get_progress().expect("progress");
         assert_eq!(progress.phase, PHASE_IDLE);
         assert_eq!(progress.error.as_deref(), Some("indexing failed"));
+    }
+
+    #[test]
+    fn indexed_existing_path_accepts_indexed_and_rejects_unindexed() {
+        let dir = TempDir::new().expect("temp dir");
+        let root = dir.path().join("root");
+        fs::create_dir_all(&root).expect("mkdir root");
+        let indexed_path = root.join("a.txt");
+        fs::write(&indexed_path, "a").expect("write");
+
+        let organizer = OrganizerState::open(&dir.path().join("index.db")).expect("open organizer");
+        organizer
+            .index_folder(root.to_str().expect("root"))
+            .expect("index");
+
+        let stored = organizer
+            .list()
+            .expect("list")
+            .into_iter()
+            .find(|file| file.path.ends_with("a.txt"))
+            .expect("indexed row")
+            .path;
+        assert!(organizer.indexed_existing_path(&stored).is_ok());
+        assert!(organizer
+            .indexed_existing_path(&root.join("missing.txt").to_string_lossy())
+            .is_err());
+    }
+
+    #[test]
+    fn settings_round_trip_through_curated_reads() {
+        let dir = TempDir::new().expect("temp dir");
+        let db = dir.path().join("index.db");
+        let organizer = OrganizerState::open(&db).expect("open organizer");
+        assert_eq!(organizer.get_settings().expect("settings").theme, "light");
+
+        let updated = organizer
+            .update_settings(SettingsPatch {
+                compact: Some(true),
+                theme: Some("dark".to_string()),
+            })
+            .expect("update");
+        assert!(updated.compact);
+        assert_eq!(updated.theme, "dark");
+
+        let reopened = OrganizerState::open(&db).expect("reopen");
+        assert_eq!(reopened.get_settings().expect("settings"), updated);
     }
 }
