@@ -570,7 +570,7 @@ fn f05_resumable_stats_cover_only_the_resumed_suffix() {
 }
 
 #[test]
-fn f05_checkpoint_table_has_no_completeness_or_policy_columns() {
+fn f05_checkpoint_table_has_structured_columns() {
     let (_dir, _root, store) = setup_root();
     let mut statement = store
         .connection()
@@ -581,7 +581,20 @@ fn f05_checkpoint_table_has_no_completeness_or_policy_columns() {
         .expect("columns")
         .collect::<Result<Vec<_>, _>>()
         .expect("collect columns");
-    assert_eq!(columns, vec!["root", "cursor", "updated_at"]);
+    for column in [
+        "root",
+        "cursor",
+        "committed",
+        "prefix_fingerprint",
+        "complete",
+        "batch_size",
+        "updated_at",
+    ] {
+        assert!(
+            columns.iter().any(|name| name == column),
+            "missing {column}"
+        );
+    }
 }
 
 #[test]
@@ -916,7 +929,7 @@ fn f07_newer_schema_version_is_rejected() {
             .expect("drop files");
         store
             .connection()
-            .pragma_update(None, "user_version", 3)
+            .pragma_update(None, "user_version", 4)
             .expect("set newer version");
     }
 
@@ -935,7 +948,7 @@ fn f07_newer_schema_version_is_rejected() {
         .expect("raw open")
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("version");
-    assert_eq!(version, 3);
+    assert_eq!(version, 4);
 }
 
 #[test]

@@ -11,7 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use crate::logging::{self, ErrorKind};
 use crate::query::{Query, QueryPart};
 
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 /// One file's metadata plus the extracted text that is indexed for it.
 ///
@@ -88,6 +88,7 @@ struct ExistingFile {
 
 const SCHEMA: &str = include_str!("../../migrations/0001_init.sql");
 const MIGRATION_0002: &str = include_str!("../../migrations/0002_indexes.sql");
+const MIGRATION_0003: &str = include_str!("../../migrations/0003_checkpoint_schema.sql");
 
 /// Open the store at `path`, creating it and applying migrations if needed.
 ///
@@ -858,6 +859,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let tx = conn.unchecked_transaction()?;
     tx.execute_batch(SCHEMA)?;
     tx.execute_batch(MIGRATION_0002)?;
+    tx.execute_batch(MIGRATION_0003)?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     Ok(())
@@ -1403,7 +1405,7 @@ mod preserve_tests {
         let (dir, store) = open_store();
         store
             .connection()
-            .execute_batch("PRAGMA user_version = 3")
+            .execute_batch("PRAGMA user_version = 4")
             .expect("bump version");
         drop(store);
 
@@ -1419,7 +1421,7 @@ mod preserve_tests {
             .expect("raw open")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("version");
-        assert_eq!(version, 3);
+        assert_eq!(version, SCHEMA_VERSION + 1);
     }
 
     #[test]
@@ -1587,5 +1589,58 @@ mod curated_api_tests {
         store.upsert_file(&record("/data/a.txt")).expect("insert");
         assert!(store.is_indexed("/data/a.txt").expect("indexed path"));
         assert!(!store.is_indexed("/data/missing.txt").expect("missing path"));
+    }
+}
+
+#[cfg(test)]
+mod checkpoint_migration_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn migration_adds_structured_fields_and_backfills_the_legacy_cursor() {
+        let dir = TempDir::new().expect("temp dir");
+        let db = dir.path().join("index.db");
+        {
+            let conn = Connection::open(&db).expect("raw open");
+            conn.execute_batch(SCHEMA).expect("v1 schema");
+            conn.pragma_update(None, "user_version", 1)
+                .expect("v1 version");
+            conn.execute(
+                "INSERT INTO checkpoint(root, cursor, updated_at) VALUES (?1, ?2, ?3)",
+                params!["/root", "2\u{1f}abcd", 1],
+            )
+            .expect("insert legacy checkpoint");
+        }
+
+        let store = open(&db).expect("open migrated");
+        let columns: Vec<String> = store
+            .connection()
+            .prepare("PRAGMA table_info(checkpoint)")
+            .expect("prepare pragma")
+            .query_map([], |row| row.get::<_, String>(1))
+            .expect("columns")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect columns");
+        for column in ["committed", "prefix_fingerprint", "complete", "batch_size"] {
+            assert!(
+                columns.iter().any(|name| name == column),
+                "missing {column}"
+            );
+        }
+
+        let (committed, fingerprint, complete, batch_size): (i64, String, i64, i64) = store
+            .connection()
+            .query_row(
+                "SELECT committed, prefix_fingerprint, complete, batch_size \
+                 FROM checkpoint WHERE root = ?1",
+                params!["/root"],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("read migrated checkpoint");
+        assert_eq!(committed, 2);
+        assert_eq!(fingerprint, "abcd");
+        assert_eq!(complete, 0);
+        assert_eq!(batch_size, 0);
     }
 }
