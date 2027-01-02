@@ -1,5 +1,6 @@
 //! SQLite store for the index.
 
+use std::fmt;
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -28,6 +29,48 @@ pub struct FileRecord {
     pub extract_version: u32,
     pub status: String,
     pub content: Option<String>,
+}
+
+/// Content policy for one upsert.
+///
+/// `Replace` keeps the current behavior: a metadata-only record purges staged
+/// text and FTS content. `Preserve` accepts a metadata-only record and keeps
+/// the staged text, FTS content, and content flags.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ContentPolicy {
+    /// Replace text and metadata, purging staged text when the record has none.
+    #[default]
+    Replace,
+    /// Preserve staged text and flags while updating metadata.
+    Preserve,
+}
+
+/// Errors for the explicit policy upsert.
+#[derive(Debug)]
+pub enum UpsertError {
+    /// The database operation failed.
+    Db(rusqlite::Error),
+    /// Preserve was called with a record that carries content or an indexed flag.
+    PreserveRequiresMetadataOnly,
+}
+
+impl fmt::Display for UpsertError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            UpsertError::Db(err) => write!(f, "{err}"),
+            UpsertError::PreserveRequiresMetadataOnly => {
+                write!(f, "preserve requires a metadata-only record")
+            }
+        }
+    }
+}
+
+impl std::error::Error for UpsertError {}
+
+impl From<rusqlite::Error> for UpsertError {
+    fn from(err: rusqlite::Error) -> Self {
+        UpsertError::Db(err)
+    }
 }
 
 struct ExistingFile {
@@ -92,7 +135,7 @@ impl Store {
     /// `indexed_at` is Unix milliseconds and changes only on a real change.
     pub fn upsert_file(&self, record: &FileRecord) -> rusqlite::Result<()> {
         let started = Instant::now();
-        match self.upsert_file_inner(record) {
+        match self.upsert_file_inner(record, ContentPolicy::Replace) {
             Ok(()) => Ok(()),
             Err(err) => {
                 logging::emit(&logging::failure(
@@ -109,7 +152,55 @@ impl Store {
         }
     }
 
-    fn upsert_file_inner(&self, record: &FileRecord) -> rusqlite::Result<()> {
+    /// Insert or update one file under an explicit content policy.
+    ///
+    /// `ContentPolicy::Replace` keeps the current `upsert_file` semantics.
+    /// `ContentPolicy::Preserve` accepts a metadata-only record and keeps the
+    /// staged `texts` row, `files_fts` content, and content flags. It updates
+    /// metadata and `indexed_at` in one transaction. Incoming content is
+    /// rejected for preserve so it can never be silently dropped.
+    pub fn upsert_file_policy(
+        &self,
+        record: &FileRecord,
+        policy: ContentPolicy,
+    ) -> Result<(), UpsertError> {
+        if policy == ContentPolicy::Preserve && (record.content.is_some() || record.content_indexed)
+        {
+            logging::emit(&logging::failure(
+                "store",
+                "preserve_reject",
+                ErrorKind::Invalid,
+                None,
+                Some(Path::new(&record.path)),
+                None,
+                0,
+            ));
+            return Err(UpsertError::PreserveRequiresMetadataOnly);
+        }
+
+        let started = Instant::now();
+        match self.upsert_file_inner(record, policy) {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                logging::emit(&logging::failure(
+                    "store",
+                    "upsert_preserve",
+                    ErrorKind::from_rusqlite(&err),
+                    None,
+                    Some(Path::new(&record.path)),
+                    None,
+                    started.elapsed().as_millis() as u64,
+                ));
+                Err(UpsertError::Db(err))
+            }
+        }
+    }
+
+    fn upsert_file_inner(
+        &self,
+        record: &FileRecord,
+        policy: ContentPolicy,
+    ) -> rusqlite::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         let existing = tx
             .query_row(
@@ -142,16 +233,21 @@ impl Store {
 
         let same = match &existing {
             Some(current) => {
-                current.name == record.name
+                let metadata_same = current.name == record.name
                     && current.ext == record.ext
                     && current.size_bytes == record.size_bytes as i64
                     && current.mtime_ns == record.mtime_ns
                     && current.kind == record.kind
-                    && current.content_indexed == record.content_indexed
-                    && current.extract_version == record.extract_version
-                    && current.status == record.status
-                    && indexed_text.as_deref()
-                        == record.content.as_deref().filter(|_| record.content_indexed)
+                    && current.status == record.status;
+                if policy == ContentPolicy::Preserve {
+                    metadata_same
+                } else {
+                    metadata_same
+                        && current.content_indexed == record.content_indexed
+                        && current.extract_version == record.extract_version
+                        && indexed_text.as_deref()
+                            == record.content.as_deref().filter(|_| record.content_indexed)
+                }
             }
             None => false,
         };
@@ -161,70 +257,145 @@ impl Store {
             return Ok(());
         }
 
-        tx.execute(
-            "INSERT INTO files(path, name, ext, size_bytes, mtime_ns, kind, \
-             content_indexed, extract_version, status, indexed_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
-             ON CONFLICT(path) DO UPDATE SET \
-             name = excluded.name, ext = excluded.ext, \
-             size_bytes = excluded.size_bytes, mtime_ns = excluded.mtime_ns, \
-             kind = excluded.kind, content_indexed = excluded.content_indexed, \
-             extract_version = excluded.extract_version, status = excluded.status, \
-             indexed_at = excluded.indexed_at",
-            params![
-                record.path,
-                record.name,
-                record.ext,
-                record.size_bytes as i64,
-                record.mtime_ns,
-                record.kind,
-                record.content_indexed,
-                record.extract_version,
-                record.status,
-                now_millis()
-            ],
-        )?;
+        match policy {
+            ContentPolicy::Replace => {
+                tx.execute(
+                    "INSERT INTO files(path, name, ext, size_bytes, mtime_ns, kind, \
+                     content_indexed, extract_version, status, indexed_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+                     ON CONFLICT(path) DO UPDATE SET \
+                     name = excluded.name, ext = excluded.ext, \
+                     size_bytes = excluded.size_bytes, mtime_ns = excluded.mtime_ns, \
+                     kind = excluded.kind, content_indexed = excluded.content_indexed, \
+                     extract_version = excluded.extract_version, status = excluded.status, \
+                     indexed_at = excluded.indexed_at",
+                    params![
+                        record.path,
+                        record.name,
+                        record.ext,
+                        record.size_bytes as i64,
+                        record.mtime_ns,
+                        record.kind,
+                        record.content_indexed,
+                        record.extract_version,
+                        record.status,
+                        now_millis()
+                    ],
+                )?;
 
-        if !record.content_indexed && indexed_text.is_some() {
-            logging::emit(&logging::guard(
-                "store",
-                "content_guard",
-                None,
-                Some(Path::new(&record.path)),
-                0,
-            ));
+                if !record.content_indexed && indexed_text.is_some() {
+                    logging::emit(&logging::guard(
+                        "store",
+                        "content_guard",
+                        None,
+                        Some(Path::new(&record.path)),
+                        0,
+                    ));
+                }
+
+                if record.content_indexed {
+                    tx.execute(
+                        "INSERT INTO texts(path, content, extract_version) \
+                         VALUES (?1, ?2, ?3) \
+                         ON CONFLICT(path) DO UPDATE SET \
+                         content = excluded.content, \
+                         extract_version = excluded.extract_version",
+                        params![
+                            record.path,
+                            record.content.as_deref().unwrap_or(""),
+                            record.extract_version
+                        ],
+                    )?;
+                } else {
+                    tx.execute("DELETE FROM texts WHERE path = ?1", params![record.path])?;
+                }
+
+                let fts_content = if record.content_indexed {
+                    record.content.as_deref().unwrap_or("")
+                } else {
+                    ""
+                };
+                tx.execute(
+                    "DELETE FROM files_fts WHERE path = ?1",
+                    params![record.path],
+                )?;
+                tx.execute(
+                    "INSERT INTO files_fts(path, name, content) VALUES (?1, ?2, ?3)",
+                    params![record.path, record.name, fts_content],
+                )?;
+            }
+            ContentPolicy::Preserve => match &existing {
+                None => {
+                    tx.execute(
+                        "INSERT INTO files(path, name, ext, size_bytes, mtime_ns, kind, \
+                         content_indexed, extract_version, status, indexed_at) \
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9)",
+                        params![
+                            record.path,
+                            record.name,
+                            record.ext,
+                            record.size_bytes as i64,
+                            record.mtime_ns,
+                            record.kind,
+                            record.extract_version,
+                            record.status,
+                            now_millis()
+                        ],
+                    )?;
+                    tx.execute(
+                        "INSERT INTO files_fts(path, name, content) VALUES (?1, ?2, '')",
+                        params![record.path, record.name],
+                    )?;
+                }
+                Some(_) => {
+                    tx.execute(
+                        "UPDATE files SET name = ?1, ext = ?2, size_bytes = ?3, \
+                         mtime_ns = ?4, kind = ?5, status = ?6, indexed_at = ?7 \
+                         WHERE path = ?8",
+                        params![
+                            record.name,
+                            record.ext,
+                            record.size_bytes as i64,
+                            record.mtime_ns,
+                            record.kind,
+                            record.status,
+                            now_millis(),
+                            record.path
+                        ],
+                    )?;
+
+                    let fts_name: Option<String> = tx
+                        .query_row(
+                            "SELECT name FROM files_fts WHERE path = ?1",
+                            params![record.path],
+                            |row| row.get(0),
+                        )
+                        .optional()?;
+                    match fts_name {
+                        Some(current_name) if current_name != record.name => {
+                            tx.execute(
+                                "UPDATE files_fts SET name = ?1 WHERE path = ?2",
+                                params![record.name, record.path],
+                            )?;
+                        }
+                        Some(_) => {}
+                        None => {
+                            let text: Option<String> = tx
+                                .query_row(
+                                    "SELECT content FROM texts WHERE path = ?1",
+                                    params![record.path],
+                                    |row| row.get(0),
+                                )
+                                .optional()?;
+                            tx.execute(
+                                "INSERT INTO files_fts(path, name, content) VALUES (?1, ?2, ?3)",
+                                params![record.path, record.name, text.unwrap_or_default()],
+                            )?;
+                        }
+                    }
+                }
+            },
         }
-
-        if record.content_indexed {
-            tx.execute(
-                "INSERT INTO texts(path, content, extract_version) \
-                 VALUES (?1, ?2, ?3) \
-                 ON CONFLICT(path) DO UPDATE SET \
-                 content = excluded.content, \
-                 extract_version = excluded.extract_version",
-                params![
-                    record.path,
-                    record.content.as_deref().unwrap_or(""),
-                    record.extract_version
-                ],
-            )?;
-        } else {
-            tx.execute("DELETE FROM texts WHERE path = ?1", params![record.path])?;
-        }
-
-        let fts_content = if record.content_indexed {
-            record.content.as_deref().unwrap_or("")
-        } else {
-            ""
-        };
-        tx.execute(
-            "DELETE FROM files_fts WHERE path = ?1",
-            params![record.path],
-        )?;
-        tx.execute(
-            "INSERT INTO files_fts(path, name, content) VALUES (?1, ?2, ?3)",
-            params![record.path, record.name, fts_content],
-        )?;
 
         tx.commit()?;
         Ok(())
@@ -519,4 +690,458 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod preserve_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn record(
+        path: &str,
+        name: &str,
+        size: u64,
+        mtime: i64,
+        content: Option<&str>,
+        content_indexed: bool,
+        extract_version: u32,
+    ) -> FileRecord {
+        FileRecord {
+            path: path.to_string(),
+            name: name.to_string(),
+            ext: Some("txt".to_string()),
+            size_bytes: size,
+            mtime_ns: mtime,
+            kind: "file".to_string(),
+            content_indexed,
+            extract_version,
+            status: "indexed".to_string(),
+            content: content.map(str::to_string),
+        }
+    }
+
+    fn open_store() -> (TempDir, Store) {
+        let dir = TempDir::new().expect("temp dir");
+        let store = open(&dir.path().join("index.db")).expect("open store");
+        (dir, store)
+    }
+
+    fn scalar<T: rusqlite::types::FromSql>(store: &Store, sql: &str, path: &str) -> T {
+        store
+            .connection()
+            .query_row(sql, params![path], |row| row.get(0))
+            .expect("read scalar")
+    }
+
+    fn count(store: &Store, table: &str, path: &str) -> i64 {
+        scalar(
+            store,
+            &format!("SELECT count(*) FROM {table} WHERE path = ?1"),
+            path,
+        )
+    }
+
+    fn match_count(store: &Store, term: &str) -> i64 {
+        store
+            .connection()
+            .query_row(
+                "SELECT count(*) FROM files_fts WHERE files_fts MATCH ?1",
+                params![term],
+                |row| row.get(0),
+            )
+            .expect("count match")
+    }
+
+    #[test]
+    fn preserve_new_row_inserts_metadata_only() {
+        let (_dir, store) = open_store();
+        let rec = record("/data/new.txt", "new.txt", 12, 100, None, false, 7);
+
+        store
+            .upsert_file_policy(&rec, ContentPolicy::Preserve)
+            .expect("preserve new row");
+
+        assert!(!scalar::<bool>(
+            &store,
+            "SELECT content_indexed FROM files WHERE path = ?1",
+            "/data/new.txt"
+        ));
+        assert_eq!(
+            scalar::<u32>(
+                &store,
+                "SELECT extract_version FROM files WHERE path = ?1",
+                "/data/new.txt"
+            ),
+            7
+        );
+        assert_eq!(count(&store, "texts", "/data/new.txt"), 0);
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT name FROM files_fts WHERE path = ?1",
+                "/data/new.txt"
+            ),
+            "new.txt"
+        );
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT content FROM files_fts WHERE path = ?1",
+                "/data/new.txt"
+            ),
+            ""
+        );
+        assert_eq!(match_count(&store, "new"), 1);
+    }
+
+    #[test]
+    fn preserve_existing_text_updates_metadata_and_keeps_flags() {
+        let (_dir, store) = open_store();
+        let seed = record(
+            "/data/a.txt",
+            "a.txt",
+            10,
+            100,
+            Some("alpha stale"),
+            true,
+            7,
+        );
+        store.upsert_file(&seed).expect("seed");
+
+        let rec = record("/data/a.txt", "renamed.txt", 20, 200, None, false, 9);
+        store
+            .upsert_file_policy(&rec, ContentPolicy::Preserve)
+            .expect("preserve existing");
+
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT content FROM texts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "alpha stale"
+        );
+        assert_eq!(
+            scalar::<u32>(
+                &store,
+                "SELECT extract_version FROM texts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            7
+        );
+        assert!(scalar::<bool>(
+            &store,
+            "SELECT content_indexed FROM files WHERE path = ?1",
+            "/data/a.txt"
+        ));
+        assert_eq!(
+            scalar::<u32>(
+                &store,
+                "SELECT extract_version FROM files WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            7
+        );
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT name FROM files WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "renamed.txt"
+        );
+        assert_eq!(
+            scalar::<i64>(
+                &store,
+                "SELECT size_bytes FROM files WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            20
+        );
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT name FROM files_fts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "renamed.txt"
+        );
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT content FROM files_fts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "alpha stale"
+        );
+        assert_eq!(count(&store, "texts", "/data/a.txt"), 1);
+        assert_eq!(count(&store, "files_fts", "/data/a.txt"), 1);
+        assert_eq!(match_count(&store, "stale"), 1);
+        assert_eq!(match_count(&store, "renamed"), 1);
+    }
+
+    #[test]
+    fn preserve_rejects_content_and_indexed_records() {
+        let (_dir, store) = open_store();
+        let seed = record(
+            "/data/a.txt",
+            "a.txt",
+            10,
+            100,
+            Some("alpha stale"),
+            true,
+            7,
+        );
+        store.upsert_file(&seed).expect("seed");
+        let before = scalar::<i64>(
+            &store,
+            "SELECT indexed_at FROM files WHERE path = ?1",
+            "/data/a.txt",
+        );
+
+        let content_err = store
+            .upsert_file_policy(
+                &record("/data/a.txt", "a.txt", 11, 101, Some("new"), false, 1),
+                ContentPolicy::Preserve,
+            )
+            .expect_err("content must be rejected");
+        assert!(matches!(
+            content_err,
+            UpsertError::PreserveRequiresMetadataOnly
+        ));
+
+        let indexed_err = store
+            .upsert_file_policy(
+                &record("/data/a.txt", "a.txt", 11, 101, None, true, 1),
+                ContentPolicy::Preserve,
+            )
+            .expect_err("indexed record must be rejected");
+        assert!(matches!(
+            indexed_err,
+            UpsertError::PreserveRequiresMetadataOnly
+        ));
+
+        assert_eq!(
+            scalar::<i64>(
+                &store,
+                "SELECT indexed_at FROM files WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            before
+        );
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT content FROM texts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "alpha stale"
+        );
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT content FROM files_fts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "alpha stale"
+        );
+        assert_eq!(match_count(&store, "new"), 0);
+    }
+
+    #[test]
+    fn preserve_default_still_purges() {
+        let (_dir, store) = open_store();
+        let seed = record(
+            "/data/a.txt",
+            "a.txt",
+            10,
+            100,
+            Some("alpha stale"),
+            true,
+            7,
+        );
+        store.upsert_file(&seed).expect("seed");
+
+        store
+            .upsert_file(&record("/data/a.txt", "a.txt", 11, 101, None, false, 0))
+            .expect("default replace");
+
+        assert_eq!(count(&store, "texts", "/data/a.txt"), 0);
+        assert!(!scalar::<bool>(
+            &store,
+            "SELECT content_indexed FROM files WHERE path = ?1",
+            "/data/a.txt"
+        ));
+        assert_eq!(
+            scalar::<u32>(
+                &store,
+                "SELECT extract_version FROM files WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            0
+        );
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT content FROM files_fts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            ""
+        );
+        assert_eq!(match_count(&store, "stale"), 0);
+    }
+
+    #[test]
+    fn preserve_is_idempotent() {
+        let (_dir, store) = open_store();
+        let seed = record(
+            "/data/a.txt",
+            "a.txt",
+            10,
+            100,
+            Some("alpha stale"),
+            true,
+            7,
+        );
+        store.upsert_file(&seed).expect("seed");
+        let rec = record("/data/a.txt", "a.txt", 11, 200, None, false, 7);
+        store
+            .upsert_file_policy(&rec, ContentPolicy::Preserve)
+            .expect("first preserve");
+
+        let old_indexed_at = 1;
+        store
+            .connection()
+            .execute(
+                "UPDATE files SET indexed_at = ?1 WHERE path = ?2",
+                params![old_indexed_at, "/data/a.txt"],
+            )
+            .expect("force old timestamp");
+
+        store
+            .upsert_file_policy(&rec, ContentPolicy::Preserve)
+            .expect("second preserve");
+
+        assert_eq!(
+            scalar::<i64>(
+                &store,
+                "SELECT indexed_at FROM files WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            old_indexed_at
+        );
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT content FROM texts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "alpha stale"
+        );
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT content FROM files_fts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "alpha stale"
+        );
+    }
+
+    #[test]
+    fn preserve_reconstructs_missing_fts_from_staged_text() {
+        let (_dir, store) = open_store();
+        let seed = record(
+            "/data/a.txt",
+            "a.txt",
+            10,
+            100,
+            Some("alpha stale"),
+            true,
+            7,
+        );
+        store.upsert_file(&seed).expect("seed");
+        store
+            .connection()
+            .execute(
+                "DELETE FROM files_fts WHERE path = ?1",
+                params!["/data/a.txt"],
+            )
+            .expect("delete fts");
+
+        let rec = record("/data/a.txt", "renamed.txt", 20, 200, None, false, 7);
+        store
+            .upsert_file_policy(&rec, ContentPolicy::Preserve)
+            .expect("preserve");
+
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT name FROM files_fts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "renamed.txt"
+        );
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT content FROM files_fts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "alpha stale"
+        );
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT content FROM texts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "alpha stale"
+        );
+    }
+
+    #[test]
+    fn preserve_leaves_fts_content_when_texts_missing() {
+        let (_dir, store) = open_store();
+        store
+            .upsert_file(&record("/data/a.txt", "a.txt", 10, 100, None, false, 0))
+            .expect("seed metadata");
+        store
+            .connection()
+            .execute(
+                "DELETE FROM files_fts WHERE path = ?1",
+                params!["/data/a.txt"],
+            )
+            .expect("delete fts");
+        store
+            .connection()
+            .execute(
+                "INSERT INTO files_fts(path, name, content) VALUES (?1, ?2, ?3)",
+                params!["/data/a.txt", "a.txt", "orphan text"],
+            )
+            .expect("insert orphan fts");
+
+        let rec = record("/data/a.txt", "renamed.txt", 20, 200, None, false, 0);
+        store
+            .upsert_file_policy(&rec, ContentPolicy::Preserve)
+            .expect("preserve");
+
+        assert_eq!(count(&store, "texts", "/data/a.txt"), 0);
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT name FROM files_fts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "renamed.txt"
+        );
+        assert_eq!(
+            scalar::<String>(
+                &store,
+                "SELECT content FROM files_fts WHERE path = ?1",
+                "/data/a.txt"
+            ),
+            "orphan text"
+        );
+    }
 }
