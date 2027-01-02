@@ -158,12 +158,12 @@ These findings remain unverified or explicitly deferred:
 
 ## Counts
 
-- 30 characterization/contract tests in `crates/core/tests/error_paths.rs` (31 before the stale T04 test was removed in #189).
+- 32 characterization/contract tests in `crates/core/tests/error_paths.rs` (33 before the stale T04 test was removed in #189).
 - 4 source unit-test modules added by the 30b fixes: `query/mod.rs` (2), `store/mod.rs` (4), `typo/mod.rs` (1), `search/mod.rs` (2).
 - 6 leak tests in `crates/core/tests/logging_leak.rs`.
 - 3 corpus replay tests in `crates/core/tests/fuzz_corpus.rs`.
 - 4 organizer/IPC tests in `crates/desktop/src-tauri/tests/error_paths.rs`.
 - 1 IPC logging test in `crates/desktop/src-tauri/src/lib.rs`.
-- Existing contract suites: `scan_store.rs` (29 test functions), `sweep.rs` (7), `reconcile.rs` (4), `watch.rs` (9), `pagination.rs` (7), `typo.rs` (7), `filters.rs` (7), `query.rs` (12), `search_hostile.rs` (7), `store_contract.rs` (12), `fingerprint_contract.rs` (7).
+- Existing contract suites: `scan_store.rs` (30 test functions), `sweep.rs` (7), `reconcile.rs` (4), `watch.rs` (9), `pagination.rs` (8), `typo.rs` (8), `filters.rs` (7), `query.rs` (12), `search_hostile.rs` (7), `store_contract.rs` (12), `fingerprint_contract.rs` (7).
 
-This matrix is updated for the 30b source fixes. Remaining gaps are listed above; T05, T10, T11, and T12 stay open or deferred.
+This matrix is updated for the 30b source fixes. Remaining gaps are listed above; T05, T10, and T11 stay open or deferred. T12 is audit-only, as recorded in `docs/decisions/30b.md`.
