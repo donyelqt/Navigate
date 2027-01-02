@@ -628,3 +628,34 @@
     font-size: 17px;
   }
 }
+
+.variant-reference .hero-field {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.variant-reference .hero-field::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    52% 46% at 50% 42%,
+    transparent 24%,
+    color-mix(in srgb, var(--paper) 72%, transparent) 78%
+  );
+}
+
+.variant-reference .hero-gl {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.92;
+}
+
+.variant-reference .hero-corner,
+.variant-reference .hero-copy {
+  z-index: 2;
+}
