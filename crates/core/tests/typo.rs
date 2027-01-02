@@ -105,7 +105,6 @@ fn search_reports_guidance_on_empty_result() {
 }
 
 #[test]
-#[ignore = "pending fix PR: typo fallback must apply type filters"]
 fn search_falls_back_to_typo_matches_with_filters() {
     let records = vec![
         record("/data/zzz.pdf", "zzz.pdf", Some("pdf"), 100, 100),
