@@ -11,7 +11,6 @@ jobs:
   build-and-release:
     name: build windows installer
     runs-on: windows-latest
-    if: hashFiles('crates/desktop/Cargo.toml') != ''
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -24,20 +23,44 @@ jobs:
           cache-dependency-path: app/pnpm-lock.yaml
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: build frontend
+        run: pnpm -C app install --frozen-lockfile && pnpm -C app build
+      - name: install tauri cli
+        run: cargo install tauri-cli --version "^2" --locked
       - name: build installer
-        run: pnpm -C app install --frozen-lockfile && pnpm -C app tauri build
+        shell: pwsh
+        working-directory: crates/desktop/src-tauri
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          if ($version -notmatch '^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$') {
+            throw "tag must be a semver version: ${{ github.ref_name }}"
+          }
+          $config = @{ version = $version } | ConvertTo-Json -Compress
+          Set-Content -Path tauri.release.json -Value $config -Encoding ascii
+          cargo tauri build --config tauri.release.json
       - name: checksums
         shell: pwsh
         run: |
-          $dir = "app/src-tauri/target/release/bundle/nsis"
-          $lines = Get-ChildItem $dir -Filter *.exe | ForEach-Object {
+          $dir = "target/release/bundle/nsis"
+          if (-not (Test-Path $dir)) {
+            throw "NSIS bundle folder not found: $dir"
+          }
+          $installers = Get-ChildItem $dir -Filter *.exe
+          if (-not $installers) {
+            throw "no installer found in $dir"
+          }
+          $lines = $installers | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$h  $($_.Name)"
           }
           $lines | Set-Content -Encoding ascii (Join-Path $dir "SHA256SUMS.txt")
       - uses: softprops/action-gh-release@v2
         with:
+          name: Navigate ${{ github.ref_name }} (unsigned)
+          body: |
+            Unsigned build. Windows may show a SmartScreen warning.
+
+            Verify the installer against SHA256SUMS.txt before running it.
           files: |
-            app/src-tauri/target/release/bundle/nsis/*.exe
-            app/src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
-          generate_release_notes: true
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/nsis/SHA256SUMS.txt
