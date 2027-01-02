@@ -185,7 +185,8 @@ pub struct Store {
 impl Store {
     /// Whether `path` is present in the `files` table.
     ///
-    /// Curated read used by open and reveal resolution.
+    /// Curated read used by the organizer before opening or revealing an
+    /// indexed file.
     pub fn is_indexed(&self, path: &str) -> rusqlite::Result<bool> {
         self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM files WHERE path = ?1)",
@@ -221,7 +222,7 @@ impl Store {
         tx.commit()
     }
 
-    /// Raw connection for fuzz and audit oracles.
+    /// Raw connection for fuzz, audit oracles, and test setup.
     ///
     /// Test-only path: production code must use the curated read and write
     /// methods on [`Store`]. Hidden from generated docs to keep the public API
