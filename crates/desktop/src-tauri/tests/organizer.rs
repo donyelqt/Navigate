@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use navigate_desktop::organizer::{
@@ -12,14 +13,17 @@ struct TempRoot {
     path: PathBuf,
 }
 
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
 impl TempRoot {
     fn new() -> Self {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock")
             .as_nanos();
+        let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "navigate-organizer-test-{}-{nanos}",
+            "navigate-organizer-test-{}-{nanos}-{seq}",
             std::process::id()
         ));
         fs::create_dir_all(&path).expect("create temp root");
