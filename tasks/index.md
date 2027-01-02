@@ -36,7 +36,7 @@ The spec is the behavior contract. The plan is the sequence. The todo is the wor
 | 02 search engine | Verified | Determinism, hostile inputs, pagination, and two CI perf runs green |
 | 03 change detection | Verified | Watcher, sweep, delete/prune, rename/move, extension change, and watcher failure tests green |
 | 04 desktop shell | Verified | Tauri shell, validated echo command, self-only CSP, minimal capabilities, echo command smoke invocation, React palette, virtualized results, filters, settings, and index progress, service interface and contract test green, real-machine index/search/open/reveal run recorded (2027-01-01), full core/app test/build green, HTTP audit clean, phase exit recorded (2027-01-01) |
-| 05 hardening and measurement | In progress | Units 2-5 and 7-8 merged (#152-#175); T01/T02/T03/T04/T13 fixes merged (#183-#186); T04 stale test removed (#189); one-hour fixed-tree rerun clean; Task 31 startup, progress, and idle CPU recorded (#197); Task 32 measured-only PERFORMANCE.md recorded (#200); Task 33 landing labels remain |
+| 05 hardening and measurement | In progress | Units 2-5 and 7-8 merged (#152-#175); T01/T02/T03/T04/T13 fixes merged (#183-#186); T04 stale test removed (#189); one-hour fixed-tree rerun clean; Task 31 startup, progress, and idle CPU recorded (#197); Task 32 measured-only PERFORMANCE.md recorded (#200); Task 33 measured labels landed (#203, #204); Task 34 phase close remains |
 | 06 packaging and release | Not started | Clean-VM install, upgrade, uninstall, and checksum verification pass |
 | 07 landing page | Not started | Vercel deploy from main, zero third-party requests, winner recorded |
 | 08 Android spike | Not started | Exit criteria written and measured, or an honest kill decision recorded |
