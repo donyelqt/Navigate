@@ -7,6 +7,10 @@ on:
         description: Release tag to verify
         required: true
         default: v0.1.0
+      previous_tag:
+        description: Previous release tag to install first (optional upgrade test)
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -39,6 +43,44 @@ jobs:
             $actual = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
             if ($actual -ne $expected) { throw "checksum mismatch: $name" }
           }
+      - name: download previous release assets
+        if: inputs.previous_tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ inputs.previous_tag }}" --dir previous-assets
+      - name: verify previous checksum
+        if: inputs.previous_tag != ''
+        shell: pwsh
+        run: |
+          $dir = "previous-assets"
+          $lines = Get-Content (Join-Path $dir "SHA256SUMS.txt")
+          if (-not $lines) { throw "empty previous SHA256SUMS.txt" }
+          foreach ($line in $lines) {
+            if ($line -notmatch '^([0-9a-f]{64})\s+(.+)$') {
+              throw "invalid checksum line: $line"
+            }
+            $name = $matches[2].Trim()
+            $file = Join-Path $dir $name
+            if (-not (Test-Path $file)) { throw "missing previous artifact: $name" }
+            $actual = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $matches[1]) { throw "previous checksum mismatch: $name" }
+          }
+      - name: install previous release
+        if: inputs.previous_tag != ''
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem previous-assets -Filter *-setup.exe | Select-Object -First 1
+          if (-not $exe) { throw "no previous installer found" }
+          $proc = Start-Process $exe.FullName -ArgumentList "/S" -PassThru -Wait
+          if ($proc.ExitCode -ne 0) { throw "previous installer exit $($proc.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA "Navigate"
+          if (-not (Test-Path (Join-Path $dir "navigate-desktop.exe"))) {
+            throw "previous app not installed"
+          }
+          $data = Join-Path $env:APPDATA "com.donelqt.navigate"
+          New-Item -ItemType Directory -Path $data -Force | Out-Null
+          Set-Content -Path (Join-Path $data "upgrade-sentinel.txt") -Value "preserve-me" -Encoding ascii
       - name: install silently
         shell: pwsh
         run: |
@@ -53,11 +95,25 @@ jobs:
           if (-not (Test-Path (Join-Path $dir "uninstall.exe"))) {
             throw "uninstaller not installed"
           }
+          if ("${{ inputs.previous_tag }}" -ne "") {
+            $sentinel = Join-Path $env:APPDATA "com.donelqt.navigate\upgrade-sentinel.txt"
+            if (-not (Test-Path $sentinel)) { throw "upgrade did not preserve app data" }
+            if ((Get-Content $sentinel -Raw).Trim() -ne "preserve-me") {
+              throw "upgrade changed app data"
+            }
+          }
       - name: uninstall silently
         shell: pwsh
         run: |
           $dir = Join-Path $env:LOCALAPPDATA "Navigate"
           $proc = Start-Process (Join-Path $dir "uninstall.exe") -ArgumentList "/S" -PassThru -Wait
           if ($proc.ExitCode -ne 0) { throw "uninstaller exit $($proc.ExitCode)" }
-          Start-Sleep -Seconds 3
+          for ($i = 0; $i -lt 20; $i++) {
+            if (-not (Test-Path $dir)) { break }
+            Start-Sleep -Milliseconds 500
+          }
           if (Test-Path $dir) { throw "install dir remains after uninstall" }
+          if ("${{ inputs.previous_tag }}" -ne "") {
+            $sentinel = Join-Path $env:APPDATA "com.donelqt.navigate\upgrade-sentinel.txt"
+            if (-not (Test-Path $sentinel)) { throw "uninstall removed app data" }
+          }
