@@ -146,6 +146,19 @@ fn search_paged_inner(
     offset: usize,
 ) -> rusqlite::Result<SearchResult> {
     let start = Instant::now();
+    if limit == 0 {
+        // A zero page is empty and has no more rows; still validate the query
+        // and filters so malformed input is rejected instead of silently
+        // returning an empty success.
+        let _ = match_expression(query)?;
+        store.validate_filters(query)?;
+        return Ok(SearchResult {
+            records: Vec::new(),
+            elapsed_ms: start.elapsed().as_millis() as u64,
+            guidance: None,
+            has_more: false,
+        });
+    }
     let match_expr = match_expression(query)?;
     let has_terms = !match_expr.is_empty();
     let (mut records, mut has_more, any_matches) = if has_terms {
@@ -164,8 +177,9 @@ fn search_paged_inner(
         let newest = store.query_newest(50)?;
         let matched = typo::find_close_matches(query, &newest);
         if !matched.is_empty() {
-            records = matched;
-            has_more = false;
+            let total = matched.len();
+            records = matched.into_iter().skip(offset).take(limit).collect();
+            has_more = offset.saturating_add(records.len()) < total;
         } else {
             guidance = Some("no matches found".to_string());
         }
@@ -185,4 +199,71 @@ fn match_expression(query: &Query) -> rusqlite::Result<String> {
             rusqlite::Error::InvalidParameterName("unsafe search term".to_string())
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::query::{parse_query, Query, QueryPart};
+    use crate::store::{open, FileRecord};
+    use tempfile::TempDir;
+
+    fn record(path: &str, name: &str, ext: Option<&str>, mtime_ns: i64) -> FileRecord {
+        FileRecord {
+            path: path.to_string(),
+            name: name.to_string(),
+            ext: ext.map(|value| value.to_string()),
+            size_bytes: 128,
+            mtime_ns,
+            kind: "file".to_string(),
+            content_indexed: false,
+            extract_version: 1,
+            status: "indexed".to_string(),
+            content: None,
+        }
+    }
+
+    fn setup() -> (TempDir, Store) {
+        let dir = TempDir::new().expect("temp dir");
+        let store = open(&dir.path().join("index.db")).expect("open store");
+        for entry in [
+            record("/data/abe.exe", "abe", Some("exe"), 300),
+            record("/data/abb.exe", "abb", Some("exe"), 200),
+            record("/data/zzz.pdf", "zzz.pdf", Some("pdf"), 100),
+        ] {
+            store.upsert_file(&entry).expect("upsert");
+        }
+        (dir, store)
+    }
+
+    #[test]
+    fn zero_limit_is_empty_and_validates_filters() {
+        let (_dir, store) = setup();
+        let query = parse_query("type:exe ab").expect("parse");
+        let result = search_paged(&query, &store, 0, 0).expect("zero limit");
+        assert!(result.records.is_empty());
+        assert!(!result.has_more);
+        assert_eq!(result.guidance, None);
+
+        let invalid = Query {
+            parts: vec![QueryPart::Size(">9223372036854775807gb".to_string())],
+        };
+        assert!(search_paged(&invalid, &store, 0, 0).is_err());
+    }
+
+    #[test]
+    fn typo_fallback_paginates_and_filters() {
+        let (_dir, store) = setup();
+        let query = parse_query("type:exe ab").expect("parse");
+
+        let first = search_paged(&query, &store, 1, 0).expect("first page");
+        assert_eq!(first.records.len(), 1);
+        assert_eq!(first.records[0].path, "/data/abe.exe");
+        assert!(first.has_more);
+
+        let second = search_paged(&query, &store, 1, 1).expect("second page");
+        assert_eq!(second.records.len(), 1);
+        assert_eq!(second.records[0].path, "/data/abb.exe");
+        assert!(!second.has_more);
+    }
 }
